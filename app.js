@@ -316,7 +316,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       inc: () => this.setState(x => ({ tgt: { ...x.tgt, [key]: Math.min(max, x.tgt[key] + step) } })) });
     const targets = [tg('deep', 'Deep work', 1, v => v + 'H', 1, 40), tg('steps', 'Passi', 5, v => v + 'K', 10, 140), tg('budget', 'Tetto spese', 20, v => '€' + v, 40, 2000)];
     const stepBtn = { cursor: 'pointer', width: 30, height: 30, borderRadius: 6, border: '1px solid #3a3d26', display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none' };
-    return h('div', { style: st('position:absolute;inset:0;display:flex;flex-direction:column;overflow-y:auto', { padding: MOBILE ? 'calc(env(safe-area-inset-top) + 16px) 24px calc(env(safe-area-inset-bottom) + 20px)' : '60px 28px 40px' }) },
+    return h('div', { style: st('position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;overflow-y:auto', { padding: MOBILE ? 'calc(env(safe-area-inset-top) + 16px) 24px calc(env(safe-area-inset-bottom) + 20px)' : '60px 28px 40px' }) },
       h('div', { style: css('display:flex;justify-content:space-between;font-size:9px;letter-spacing:.22em;color:#6a6d55') }, h('span', null, 'VEGA'), h('span', null, `0${s.step + 1} / 03`)),
       h('div', { style: st('align-self:center;margin-top:4px;flex:none', { width: CORE_ONB, height: CORE_ONB }) },
         h(Core, { key: 'onb', size: CORE_ONB, count: 900, state: ['idle', 'listening', 'working'][s.step], calm: s.calm })),
@@ -352,7 +352,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const line = ph === 'think' ? '…' : ph === 'listen' ? (s.text || '…') : ((s.log.filter(l => l.t).slice(-1)[0] || { t: '' }).t.replace(/^VEGA › /, ''));
     const confMeta = s.parsed ? s.parsed.fields.filter(([k]) => k !== 'AREA').map(([, v]) => v).join(' · ').toUpperCase() : '';
     const M = MOBILE;
-    return h('div', { style: M ? { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: TOP, paddingBottom: BOT } : css('position:absolute;inset:0') },
+    return h('div', { style: M ? { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: TOP, paddingBottom: BOT } : css('position:absolute;top:0;right:0;bottom:0;left:0') },
       h('div', { style: M ? css('margin-top:14px;text-align:center;font-size:8.5px;letter-spacing:.26em;color:#6a6d55') : css('position:absolute;top:66px;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:#6a6d55') }, STAT[ph]),
       h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: M ? { cursor: 'pointer', flex: 'none', marginTop: 10, width: CORE_HOME, height: CORE_HOME, WebkitTapHighlightColor: 'transparent' } : css('cursor:pointer;position:absolute;left:15px;top:100px;width:360px;height:360px') },
         h(Core, { key: 'home', size: CORE_HOME, count: 1250, state: CORE_ST[ph], calm: s.calm })),
@@ -473,7 +473,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   render() {
     const s = this.state, M = MOBILE;
     const nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOST.']];
-    const screen = h('div', { style: st('position:relative;overflow:hidden;background:radial-gradient(90% 46% at 50% 34%,#1f220d 0%,#0c0d07 55%,#070705 100%)', M ? { position: 'fixed', inset: 0 } : { width: '100%', height: '100%', borderRadius: 44 }) },
+    const screen = h('div', { style: st('position:relative;overflow:hidden;background:radial-gradient(90% 46% at 50% 34%,#1f220d 0%,#0c0d07 55%,#070705 100%)', M ? { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0 } : { width: '100%', height: '100%', borderRadius: 44 }) },
       // status bar (mock-up only: a real phone draws its own)
       !M && h('div', { style: css('position:absolute;top:0;left:0;right:0;height:48px;display:flex;align-items:center;justify-content:space-between;padding:4px 28px 0;font-weight:600;font-size:14px;z-index:6') },
         h('span', null, '9:41'),
@@ -507,4 +507,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+window.__vegaStarted = true;
 })();

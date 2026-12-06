@@ -1,5 +1,5 @@
-// VEGA offline cache: app shell cache-first, Google Fonts cached on first use.
-const CACHE = 'vega-v2-1';
+// VEGA offline cache: own files network-first (updates arrive at once), fonts cache-first; cache is the offline fallback.
+const CACHE = 'vega-v2-2';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './vendor/react.js', './vendor/react-dom.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
@@ -9,11 +9,9 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-    const u = new URL(e.request.url);
-    if (res.ok && (u.origin === location.origin || /fonts\.(googleapis|gstatic)\.com$/.test(u.hostname))) {
-      const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
-    }
-    return res;
-  }).catch(() => caches.match('./index.html'))));
+  const u = new URL(e.request.url), own = u.origin === location.origin, font = /fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
+  if (!own && !font) return;
+  const save = res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; };
+  if (font) { e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(save))); return; }
+  e.respondWith(fetch(e.request).then(save).catch(() => caches.match(e.request).then(hit => hit || caches.match('./index.html'))));
 });
