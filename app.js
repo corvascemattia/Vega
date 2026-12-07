@@ -1,7 +1,48 @@
 /* VEGA — phone: the hologram core; desktop: a full data dashboard. Standalone React app (no build step). */
 (() => {
 'use strict';
-const h = React.createElement;
+
+/* ───────── Theme: every colour is the original palette turned to the chosen hue ───────── */
+const rgb2hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let hh = 0, s = 0;
+  if (mx !== mn) { const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); hh = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh *= 60; }
+  return [hh, s, l]; };
+const hsl2rgb = (hh, s, l) => { hh = ((hh % 360) + 360) % 360 / 360; const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q; return s === 0 ? [l, l, l].map(v => Math.round(v * 255)) : [f(hh + 1 / 3), f(hh), f(hh - 1 / 3)].map(v => Math.round(v * 255)); };
+const BASE_HUE = Math.round(rgb2hsl(0xcf, 0xe0, 0x6a)[0]);
+const KEEP = /^(ff8a66|255,138,102)$/i; /* the warning orange stays orange */
+let SHIFT = 0, RC = new Map(), RS = new WeakMap();
+const turn = (r, g, b) => { const [hh, s, l] = rgb2hsl(r, g, b); return hsl2rgb(hh + SHIFT, s, l); };
+const hx = n => n.toString(16).padStart(2, '0');
+const recolor = str => {
+  if (!SHIFT || typeof str !== 'string' || (str.indexOf('#') < 0 && str.indexOf('rgb') < 0)) return str;
+  let v = RC.get(str);
+  if (v === undefined) {
+    v = str.replace(/#([0-9a-fA-F]{6})\b|(rgba?\()\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g, (m, hex, pre, r, g, b) => {
+      if (hex) { if (KEEP.test(hex)) return m; const n = parseInt(hex, 16), c = turn(n >> 16, (n >> 8) & 255, n & 255); return '#' + c.map(hx).join(''); }
+      if (KEEP.test(`${r},${g},${b}`)) return m; return pre + turn(+r, +g, +b).join(',');
+    });
+    RC.set(str, v);
+  }
+  return v;
+};
+const setHue = hue => {
+  const sh = Math.round(((hue - BASE_HUE) % 360 + 360) % 360 * 4) / 4;
+  if (sh === SHIFT) return; SHIFT = sh; RC = new Map(); RS = new WeakMap();
+  const root = document.documentElement; root.style.setProperty('--acc', recolor('#cfe06a'));
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', recolor('#070705'));
+};
+const hueHex = hue => { const c = hsl2rgb(hue, rgb2hsl(0xcf, 0xe0, 0x6a)[1], rgb2hsl(0xcf, 0xe0, 0x6a)[2]); return '#' + c.map(hx).join(''); };
+/* Canvas colours go through the same turn. */
+(() => {
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  if (C) ['fillStyle', 'strokeStyle', 'shadowColor'].forEach(k => { const d = Object.getOwnPropertyDescriptor(C, k); if (d && d.set) Object.defineProperty(C, k, { configurable: true, get: d.get, set(v) { d.set.call(this, recolor(v)); } }); });
+  if (window.CanvasGradient) { const a = CanvasGradient.prototype.addColorStop; CanvasGradient.prototype.addColorStop = function (o, c) { return a.call(this, o, recolor(c)); }; }
+})();
+const recolorStyle = o => { let v = RS.get(o); if (!v) { v = {}; for (const k in o) v[k] = recolor(o[k]); RS.set(o, v); } return v; };
+const h = (t, p, ...c) => {
+  if (SHIFT && typeof t === 'string' && p && p.style && !p['data-raw']) p = Object.assign({}, p, { style: recolorStyle(p.style) });
+  return React.createElement(t, p, ...c);
+};
 
 const cssCache = new Map();
 const css = str => {
@@ -28,7 +69,7 @@ const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 
 /* Saved between visits (this device only). */
 const SAVE_KEY = 'vega-v2';
-const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view'];
+const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view', 'hue', 'cycle'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -52,7 +93,20 @@ const nz = (x, y, z, t) => Math.sin(x * 2.1 + t * .6) * Math.sin(y * 1.8 - t * .
 const unit = () => { const th = Math.random() * 6.283, ph = Math.acos(2 * Math.random() - 1); return [Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)]; };
 
 class Core extends React.Component {
-  constructor(p) { super(p); this.ref = React.createRef(); this.L = { ...CS.idle }; this.ang = 0; }
+  constructor(p) {
+    super(p); this.ref = React.createRef(); this.L = { ...CS.idle }; this.ang = 0;
+    /* Pointer (mouse or finger): the core leans toward it, particles part around it, a drag spins it. */
+    this.ptr = { x: 0, y: 0, on: false, down: false, lx: 0, ly: 0, moved: 0 }; this.inf = 0; this.ty = 0; this.tp = 0; this.spin = 0; this.pressT = null; this.T = 0;
+    const pos = e => { const r = this.ref.current.getBoundingClientRect(); this.ptr.x = (e.clientX - r.left) * this.props.size / r.width; this.ptr.y = (e.clientY - r.top) * this.props.size / r.height; };
+    this.ev = {
+      onPointerDown: e => { pos(e); Object.assign(this.ptr, { on: true, down: true, lx: e.clientX, ly: e.clientY, moved: 0 }); this.pressT = this.T; },
+      onPointerMove: e => { pos(e); const p = this.ptr; p.on = true; if (p.down) { const dx = e.clientX - p.lx, dy = e.clientY - p.ly; this.spin += dx * .03; p.moved += Math.abs(dx) + Math.abs(dy); p.lx = e.clientX; p.ly = e.clientY; } },
+      onPointerUp: e => { this.ptr.down = false; if (e.pointerType !== 'mouse') this.ptr.on = false; },
+      onPointerLeave: () => { this.ptr.on = false; this.ptr.down = false; },
+      onPointerCancel: () => { this.ptr.on = false; this.ptr.down = false; },
+      onClickCapture: e => { if (this.ptr.moved > 12) { e.stopPropagation(); this.ptr.moved = 0; } },
+    };
+  }
   componentDidMount() {
     const c = this.ref.current, S = this.props.size, d = Math.min(2, window.devicePixelRatio || 1);
     c.width = S * d; c.height = S * d; const x = c.getContext('2d'); x.scale(d, d);
@@ -65,7 +119,7 @@ class Core extends React.Component {
     }
     let t0 = performance.now();
     const loop = now => {
-      const dt = Math.min(50, now - t0) / 1000; t0 = now; const T = now / 1000;
+      const dt = Math.min(50, now - t0) / 1000; t0 = now; const T = now / 1000; this.T = T;
       const tg = CS[this.props.state] || CS.idle, L = this.L, f = Math.min(1, dt * 3), calm = this.props.calm ? .4 : 1;
       for (const k in tg) L[k] += (tg[k] - L[k]) * f;
       this.ang += dt * L.rot * calm;
@@ -73,7 +127,14 @@ class Core extends React.Component {
       const pk = this.pT ? (T - this.pT) / 1.5 : 9;
       const boom = pk >= 1 ? 0 : pk < .22 ? -(pk / .22) * .35 : Math.sin(Math.PI * (pk - .22) / .78) * (1 - pk) * 1.5;
       if (pk < 1) this.ang += dt * 1.6 * (1 - pk);
-      const cx = S / 2, R = S * .3, b = Math.min(1.8, L.bright + Math.abs(boom) * .9), ct = Math.cos(.3), sn = Math.sin(.3), rip = L.ripple * (this.props.calm ? .5 : 1);
+      const pt = this.ptr, live = this.props.interactive;
+      this.inf += ((live && pt.on ? 1 : 0) - this.inf) * Math.min(1, dt * 5);
+      this.ty += ((live && pt.on ? (pt.x / S - .5) * 1.1 : 0) - this.ty) * Math.min(1, dt * 3);
+      this.tp += ((live && pt.on ? (pt.y / S - .5) * .9 : 0) - this.tp) * Math.min(1, dt * 3);
+      this.ang += this.spin * dt; this.spin *= Math.exp(-dt * 1.6);
+      const pr = this.pressT == null ? 9 : (T - this.pressT) / .7, tap = pr < 1 ? Math.sin(Math.PI * pr) * (1 - pr) * .5 : 0;
+      const boom2 = boom + tap, inf = this.inf, rad = S * .22;
+      const cx = S / 2, R = S * .31, b = Math.min(1.9, L.bright + Math.abs(boom2) * .9 + inf * .22), ct = Math.cos(.3 + this.tp), sn = Math.sin(.3 + this.tp), rip = L.ripple * (this.props.calm ? .5 : 1);
       const env = (.55 + .45 * Math.sin(T * 6.3) * Math.sin(T * 2.1 + 1)) * (.7 + .3 * Math.sin(T * 17));
       x.clearRect(0, 0, S, S); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 1;
       const glow = (r, col) => { const g = x.createRadialGradient(cx, cx, 0, cx, cx, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); };
@@ -93,11 +154,13 @@ class Core extends React.Component {
           X = p.dx * rr; Y = p.dy * rr; Z = p.dz * rr;
           col = p.r < .35 ? '#fffbe2' : p.r < .7 ? '#e6f198' : '#b6c955';
         }
-        if (boom) { const sc = 1 + boom * (p.fil ? .3 : .55 * (1 - p.r * .4)); X *= sc; Y *= sc; Z *= sc; }
-        const a = this.ang * (p.fil ? 1 : 1 + (1 - p.r) * .9) + L.swirl * (p.fil ? 0 : (1 - p.r) * T * .4);
+        if (boom2) { const sc = 1 + boom2 * (p.fil ? .3 : .55 * (1 - p.r * .4)); X *= sc; Y *= sc; Z *= sc; }
+        const a = this.ty + this.ang * (p.fil ? 1 : 1 + (1 - p.r) * .9) + L.swirl * (p.fil ? 0 : (1 - p.r) * T * .4);
         const ca = Math.cos(a), sa = Math.sin(a);
         const X2 = X * ca + Z * sa; let Z2 = -X * sa + Z * ca; const Y2 = Y * ct - Z2 * sn; Z2 = Y * sn + Z2 * ct;
-        const k = 1.9 / (2.6 - Z2), sx = cx + X2 * R * k, sy = cx + Y2 * R * k, dep = Math.max(0, Math.min(1, (Z2 + 1.3) / 2.6));
+        const k = 1.9 / (2.6 - Z2); let sx = cx + X2 * R * k, sy = cx + Y2 * R * k;
+        if (inf > .01) { const ex = sx - pt.x, ey = sy - pt.y, dd = Math.hypot(ex, ey) || 1; if (dd < rad) { const f = (1 - dd / rad), push = f * f * rad * .55 * inf; sx += ex / dd * push; sy += ey / dd * push; } }
+        const dep = Math.max(0, Math.min(1, (Z2 + 1.3) / 2.6));
         const al = (.22 + .78 * dep) * b * (p.fil ? .5 : (1 - p.r * .5)) * (.8 + .2 * Math.sin(T * 1.6 + (p.ph || p.t * 6)));
         x.fillStyle = col;
         if (dep > .82 && p.s > .9) { x.globalAlpha = al * .16; x.beginPath(); x.arc(sx, sy, 3 + p.s * 3, 0, 6.283); x.fill(); }
@@ -109,7 +172,7 @@ class Core extends React.Component {
     this.raf = requestAnimationFrame(loop);
   }
   componentWillUnmount() { cancelAnimationFrame(this.raf); }
-  render() { return h('canvas', { ref: this.ref, style: { width: this.props.size, height: this.props.size, display: 'block' } }); }
+  render() { return h('canvas', Object.assign({ ref: this.ref, style: { width: this.props.size, height: this.props.size, display: 'block', touchAction: this.props.interactive ? 'none' : 'auto' } }, this.props.interactive ? this.ev : {})); }
 }
 
 /* ───────────── Particle field: a flowing ribbon with a grainy edge ───────────── */
@@ -360,7 +423,7 @@ class App extends React.Component {
       sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
       tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
       persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, vw: window.innerWidth, vh: window.innerHeight,
+      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, vw: window.innerWidth, vh: window.innerHeight,
     };
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
@@ -372,12 +435,19 @@ class App extends React.Component {
     this.tick = setInterval(() => this.setState({ now: Date.now() }), 1000);
     this.onResize = () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.setState({ desk: isDesk(this.state.view), vw: window.innerWidth, vh: window.innerHeight }), 150); };
     window.addEventListener('resize', this.onResize);
+    this.syncCycle();
+  }
+  /* Colour cycle: turns the hue a little every frame-ish, ~50 s for a full turn. */
+  syncCycle() {
+    if (this.state.cycle && !this.cyc) { this.setState(x => ({ cyc: x.hue })); this.cyc = setInterval(() => this.setState(x => ({ cyc: (x.cyc + .9) % 360 })), 125); }
+    if (!this.state.cycle && this.cyc) { clearInterval(this.cyc); this.cyc = null; }
   }
   componentDidUpdate() {
+    this.syncCycle();
     const o = {}; SAVED.forEach(k => { o[k] = this.state[k]; });
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) {}
   }
-  componentWillUnmount() { clearInterval(this.tick); window.removeEventListener('resize', this.onResize); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
+  componentWillUnmount() { clearInterval(this.tick); clearInterval(this.cyc); window.removeEventListener('resize', this.onResize); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
   later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
   flashToast(t) { this.setState({ toast: t, toastOn: true }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toastOn: false }), 1900); }
   push(lines) { const ts = clock(new Date()); this.setState(s => ({ log: [...s.log, ...lines.map(l => ({ ts, ...l }))].slice(-14) })); }
@@ -485,7 +555,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const iv = setInterval(() => {
       i += 2;
       this.setState(x => { const lg = x.log.slice(); lg[lg.length - 1] = { ...lg[lg.length - 1], t: full.slice(0, i) }; return { log: lg }; });
-      if (i >= full.length) { clearInterval(iv); this.later(() => this.setState({ ph: 'idle' }), 500); }
+      if (i >= full.length) { clearInterval(iv); this.later(() => this.setState({ ph: 'idle', lineUntil: Date.now() + 6000 }), 500); }
     }, 26);
     this.timers.push(iv);
   }
@@ -628,6 +698,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
           [['auto', 'Automatica'], ['desk', 'Cruscotto'], ['phone', 'Telefono']].map(([k, l]) => h('div', { key: k, onClick: () => this.setState({ view: k, desk: isDesk(k) }), role: 'button', 'aria-pressed': s.view === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.view === k ? P.ink : 'transparent', color: s.view === k ? P.bg : P.dim }) }, l))),
         h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, s.view === 'auto' ? 'Cruscotto quando la finestra è larga, telefono quando è stretta.' : s.view === 'desk' ? 'Sempre il cruscotto con i grafici.' : 'Sempre la vista telefono con il nucleo.')),
+      this.colorBlock(),
       h('div', { key: 'p', style: css('display:flex;flex-direction:column;gap:10px') },
         h('span', { style: css(LBL) }, 'PERSONALITÀ'),
         h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
@@ -644,6 +715,24 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     ];
   }
 
+  colorBlock() {
+    const s = this.state, cur = Math.round(s.cycle ? s.cyc : s.hue);
+    const SW = [['Lime', BASE_HUE], ['Verde', 140], ['Ciano', 182], ['Blu', 212], ['Viola', 262], ['Magenta', 305], ['Rosso', 352], ['Ambra', 38]];
+    const pick = v => this.setState({ hue: v, cycle: false });
+    const near = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180) < 3;
+    return h('div', { key: 'col', style: css('display:flex;flex-direction:column;gap:10px') },
+      h('span', { style: css(LBL) }, 'COLORE PRINCIPALE'),
+      h('div', { style: css('display:grid;grid-template-columns:repeat(8,1fr);gap:8px') }, SW.map(([l, v]) => {
+        const on = !s.cycle && near(s.hue, v), c = hueHex(v);
+        return h('div', { key: l, 'data-raw': 1, onClick: () => pick(v), role: 'button', title: l, 'aria-label': 'Colore ' + l, 'aria-pressed': on, style: { cursor: 'pointer', aspectRatio: '1', borderRadius: 9, background: c, boxShadow: on ? `0 0 0 2px #070705, 0 0 0 3.5px ${c}, 0 0 14px ${c}` : 'none', transition: 'box-shadow .2s' } });
+      })),
+      h('input', { type: 'range', min: 0, max: 359, step: 1, value: cur, 'aria-label': 'Tonalità', 'data-raw': 1, onChange: e => pick(+e.target.value),
+        style: { width: '100%', height: 14, margin: '4px 0', appearance: 'none', WebkitAppearance: 'none', borderRadius: 7, outline: 'none', cursor: 'pointer', accentColor: hueHex(cur), background: 'linear-gradient(90deg,' + [0, 45, 90, 135, 180, 225, 270, 315, 360].map(v => hueHex(v)).join(',') + ')' } }),
+      h('div', { onClick: () => this.setState(x => ({ cycle: !x.cycle })), role: 'switch', 'aria-checked': !!s.cycle, style: css(`cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 0 4px`) },
+        h('div', { style: css('display:flex;flex-direction:column;gap:3px') }, h('span', { style: css(`font-size:12.5px;color:${P.ink}`) }, 'Colore in movimento'), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, 'Il colore cambia di continuo, piano piano')),
+        h('div', { style: st('width:36px;height:20px;border-radius:10px;position:relative;transition:background .2s;flex:none', { background: s.cycle ? P.acc : P.line2 }) },
+          h('div', { style: st(`position:absolute;top:2px;width:16px;height:16px;border-radius:8px;background:${P.bg};transition:left .2s`, { left: s.cycle ? 18 : 2 }) }))));
+  }
   absorbEl(dy, size) {
     const s = this.state; if (!s.absorb) return null;
     return h('span', { key: 'abs' + s.absN, 'aria-hidden': true, style: { position: 'absolute', left: '50%', top: '50%', '--dy': dy + 'px', font: `500 ${size}px/1.05 ${BIG}`, color: P.hi, whiteSpace: 'nowrap', pointerEvents: 'none', textShadow: `0 0 18px rgba(${P.rgb},.8)`, animation: 'absorb .85s cubic-bezier(.5,0,.75,0) forwards', zIndex: 3 } }, s.absorb);
@@ -682,17 +771,21 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
 
   renderHome() {
-    const s = this.state, ph = s.ph, coreS = Math.round(Math.min(360, s.vw - 16, s.vh * .46));
-    const typing = !!s.typing && ph !== 'confirm', showLine = !s.typing && ph !== 'confirm' && !s.absorb;
-    return h('div', { style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: TOP, paddingBottom: BOT } },
-      h('div', { style: css(`margin-top:14px;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`) }, STAT[ph]),
-      h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', flex: 'none', marginTop: 10, width: coreS, height: coreS, WebkitTapHighlightColor: 'transparent' } },
-        h(Core, { key: 'home', size: coreS, count: 1250, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse })),
-      h('div', { style: css('flex:1;align-self:stretch;padding:0 32px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;position:relative') },
-        this.absorbEl(-(coreS * .55 + 70), 30),
-        showLine && h('span', { key: 'line' + s.absN, onClick: () => this.openType(), style: st('cursor:text;font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
-        typing && this.inputEl({ fontSize: 16, textAlign: 'center' }),
-        ph === 'confirm' && this.confirmBlock()));
+    const s = this.state, ph = s.ph, coreS = Math.round(Math.min(560, s.vw * 1.25, s.vh * .64));
+    const typing = !!s.typing && ph !== 'confirm', showLine = !s.typing && ph !== 'confirm' && !s.absorb && this.lineOn();
+    /* the core sits in the middle of the free space; words appear below it only while VEGA is talking */
+    const areaTop = 40, areaBot = s.vh - 64, coreY = (areaTop + areaBot) / 2, boxY = areaBot - 34 - 65;
+    return h('div', { style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' } },
+      h('div', { style: st(`position:absolute;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`, { top: `calc(${TOP} + 14px)` }) }, STAT[ph]),
+      h('div', { style: { position: 'absolute', left: 0, right: 0, top: TOP, bottom: BOT, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 24 } },
+        h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', flex: 'none', width: coreS, height: coreS, WebkitTapHighlightColor: 'transparent' } },
+          h(Core, { key: 'home', size: coreS, count: 1500, interactive: true, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }))),
+      h('div', { style: st('position:absolute;left:0;right:0;padding:0 32px;height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;pointer-events:none', { bottom: `calc(${BOT} + 34px)` }) },
+        this.absorbEl(-(boxY - coreY), 30),
+        showLine && h('span', { key: 'line' + s.absN, style: st('font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s;animation:rise .5s both;text-shadow:0 0 12px #070705,0 0 4px #070705', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
+        typing && h('div', { style: { pointerEvents: 'auto', width: '100%' } }, this.inputEl({ fontSize: 16, textAlign: 'center' })),
+        ph === 'confirm' && h('div', { style: { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textShadow: '0 0 12px #070705' } }, this.confirmBlock())),
+      !typing && ph !== 'confirm' && h('div', { onClick: () => this.openType(), role: 'button', 'aria-label': 'Scrivi a VEGA', style: st('position:absolute;right:14px;cursor:pointer;padding:12px;font-size:15px;line-height:1;-webkit-tap-highlight-color:transparent', { bottom: `calc(${BOT} + 4px)`, color: P.faint }) }, '⌨'));
   }
 
   phoneScroll(children) {
@@ -721,7 +814,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   renderPhone() {
     const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOST.']];
-    return h('div', { style: { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(90% 46% at 50% 34%,#1f220d 0%,${P.bg} 55%,${P.deep} 100%)` } },
+    return h('div', { style: { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(90% 46% at 50% 46%,#1f220d 0%,${P.bg} 55%,${P.deep} 100%)` } },
       s.screen === 'onb' && this.renderOnb(),
       s.screen === 'home' && this.renderHome(),
       s.screen === 'cal' && this.renderCal(),
@@ -784,19 +877,19 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   deskHome() {
     const s = this.state, ph = s.ph;
-    const coreS = Math.round(Math.max(280, Math.min(600, s.vh - 300, s.vw - 760)));
+    const coreS = Math.round(Math.max(300, Math.min(680, s.vh - 250, s.vw - 740)));
     return h('div', { style: css('display:grid;grid-template-columns:310px minmax(0,1fr) 330px;gap:18px;padding:18px 22px 22px;min-height:0') },
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0') }, this.logPane(), this.weekPane(), this.areasPane()),
       h('div', { style: css('display:flex;flex-direction:column;align-items:center;min-height:0;position:relative') },
         h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, STAT[ph]),
         h('div', { style: css('position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%') },
           h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', width: coreS, height: coreS, position: 'relative' } },
-            h(Core, { key: 'dhome', size: coreS, count: 1700, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }),
+            h(Core, { key: 'dhome', size: coreS, count: 1900, interactive: true, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }),
             h('div', { style: css(`position:absolute;left:-6%;top:14%;padding:5px 9px;border:1px solid ${P.dim};background:rgba(7,7,5,.6);font-size:9.5px;line-height:1.5;color:${P.ink}`) }, h('div', { style: css(LBL) }, 'stato'), STAT[ph].toLowerCase()),
             h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${s.parsed.area.toLowerCase()}` : '→ priorità · deck 0.97'))),
-        h('div', { style: css('min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
+        h('div', { style: css('min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
           this.absorbEl(-(coreS * .5 + 60), 40),
-          ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:balance;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
+          ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && this.lineOn() && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:balance;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
         h('div', { style: css(`width:min(560px,100%);display:flex;align-items:center;gap:10px;margin-top:14px;padding:0 6px 0 16px;height:48px;border:1px solid ${P.line2};border-radius:12px;background:rgba(7,7,5,.5)`) },
           h('span', { style: { color: P.acc } }, '›'),
           this.inputEl({ fontSize: 14 }),
@@ -832,7 +925,8 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       s.screen === 'set' && this.deskSet(),
       this.toastEl(86));
   }
-  render() { return this.state.desk ? this.renderDesk() : this.renderPhone(); }
+  render() { setHue(this.state.cycle ? this.state.cyc : this.state.hue); return this.state.desk ? this.renderDesk() : this.renderPhone(); }
+  lineOn() { const s = this.state; return ['listen', 'think', 'speak'].includes(s.ph) || s.now < s.lineUntil || Date.now() < s.lineUntil; }
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
