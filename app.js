@@ -20,14 +20,15 @@ const st = (base, extra) => Object.assign({}, css(base), extra);
 
 /* Layout: a phone (or installed app, or a narrow window) gets the simple hologram layout; a wide screen gets the dashboard. */
 const mq = q => window.matchMedia && window.matchMedia(q).matches;
-const STANDALONE = mq('(display-mode: standalone)') || !!navigator.standalone;
-const isDesk = () => !STANDALONE && window.innerWidth >= 1000 && window.innerHeight >= 600;
+// Phones never reach this width; a PC window (browser or installed app) gets the dashboard. Settings → Vista can force either.
+const autoDesk = () => window.innerWidth >= 900 && window.innerHeight >= 520;
+const isDesk = view => view === 'desk' ? true : view === 'phone' ? false : autoDesk();
 const TOP = 'calc(env(safe-area-inset-top) + 8px)';
 const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 
 /* Saved between visits (this device only). */
 const SAVE_KEY = 'vega-v2';
-const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded'];
+const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -359,16 +360,17 @@ class App extends React.Component {
       sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
       tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
       persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, desk: isDesk(), vw: window.innerWidth, vh: window.innerHeight,
+      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
+    this.setState({ desk: isDesk(this.state.view) });
     if (this.state.onboarded) this.enterHome();
     this.tick = setInterval(() => this.setState({ now: Date.now() }), 1000);
-    this.onResize = () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.setState({ desk: isDesk(), vw: window.innerWidth, vh: window.innerHeight }), 150); };
+    this.onResize = () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.setState({ desk: isDesk(this.state.view), vw: window.innerWidth, vh: window.innerHeight }), 150); };
     window.addEventListener('resize', this.onResize);
   }
   componentDidUpdate() {
@@ -621,6 +623,11 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
           h('span', { style: css(`font:500 26px/1 ${BIG};color:${P.hi}`) }, PERSONA[s.persona].label.toUpperCase()),
           h('span', { style: css(`font-size:10.5px;line-height:1.5;color:${P.dim}`) }, PERSONA[s.persona].hint),
           h('span', { style: css(`font-size:9px;letter-spacing:.16em;color:${P.mute}`) }, `${Object.values(s.sources).filter(Boolean).length}/5 FONTI · ${s.calm ? 'CALMO' : 'ATTIVO'}`))),
+      h('div', { key: 'v', style: css('display:flex;flex-direction:column;gap:10px') },
+        h('span', { style: css(LBL) }, 'VISTA'),
+        h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
+          [['auto', 'Automatica'], ['desk', 'Cruscotto'], ['phone', 'Telefono']].map(([k, l]) => h('div', { key: k, onClick: () => this.setState({ view: k, desk: isDesk(k) }), role: 'button', 'aria-pressed': s.view === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.view === k ? P.ink : 'transparent', color: s.view === k ? P.bg : P.dim }) }, l))),
+        h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, s.view === 'auto' ? 'Cruscotto quando la finestra è larga, telefono quando è stretta.' : s.view === 'desk' ? 'Sempre il cruscotto con i grafici.' : 'Sempre la vista telefono con il nucleo.')),
       h('div', { key: 'p', style: css('display:flex;flex-direction:column;gap:10px') },
         h('span', { style: css(LBL) }, 'PERSONALITÀ'),
         h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },

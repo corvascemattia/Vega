@@ -27,7 +27,7 @@
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   .press:active { transform: scale(.98); }
-  @media (max-width: 600px), (display-mode: standalone) {
+  @media (max-width: 999px), (display-mode: standalone) {
     html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #070705; }
     body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     input { -webkit-user-select: text; user-select: text; }
@@ -53,6 +53,6 @@
 </script>
 <script src="./react.js"></script>
 <script src="./react-dom.js"></script>
-<script src="./app.js?v=5"></script>
+<script src="./app.js?v=7"></script>
 </body>
 </html>
