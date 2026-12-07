@@ -68,7 +68,11 @@ class Core extends React.Component {
       const tg = CS[this.props.state] || CS.idle, L = this.L, f = Math.min(1, dt * 3), calm = this.props.calm ? .4 : 1;
       for (const k in tg) L[k] += (tg[k] - L[k]) * f;
       this.ang += dt * L.rot * calm;
-      const cx = S / 2, R = S * .3, b = L.bright, ct = Math.cos(.3), sn = Math.sin(.3), rip = L.ripple * (this.props.calm ? .5 : 1);
+      if (this.props.pulse !== this.lp) { if (this.lp !== undefined) this.pT = T; this.lp = this.props.pulse; }
+      const pk = this.pT ? (T - this.pT) / 1.5 : 9;
+      const boom = pk >= 1 ? 0 : pk < .22 ? -(pk / .22) * .35 : Math.sin(Math.PI * (pk - .22) / .78) * (1 - pk) * 1.5;
+      if (pk < 1) this.ang += dt * 1.6 * (1 - pk);
+      const cx = S / 2, R = S * .3, b = Math.min(1.8, L.bright + Math.abs(boom) * .9), ct = Math.cos(.3), sn = Math.sin(.3), rip = L.ripple * (this.props.calm ? .5 : 1);
       const env = (.55 + .45 * Math.sin(T * 6.3) * Math.sin(T * 2.1 + 1)) * (.7 + .3 * Math.sin(T * 17));
       x.clearRect(0, 0, S, S); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 1;
       const glow = (r, col) => { const g = x.createRadialGradient(cx, cx, 0, cx, cx, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); };
@@ -88,6 +92,7 @@ class Core extends React.Component {
           X = p.dx * rr; Y = p.dy * rr; Z = p.dz * rr;
           col = p.r < .35 ? '#fffbe2' : p.r < .7 ? '#e6f198' : '#b6c955';
         }
+        if (boom) { const sc = 1 + boom * (p.fil ? .3 : .55 * (1 - p.r * .4)); X *= sc; Y *= sc; Z *= sc; }
         const a = this.ang * (p.fil ? 1 : 1 + (1 - p.r) * .9) + L.swirl * (p.fil ? 0 : (1 - p.r) * T * .4);
         const ca = Math.cos(a), sa = Math.sin(a);
         const X2 = X * ca + Z * sa; let Z2 = -X * sa + Z * ca; const Y2 = Y * ct - Z2 * sn; Z2 = Y * sn + Z2 * ct;
@@ -354,7 +359,7 @@ class App extends React.Component {
       sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
       tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
       persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, desk: isDesk(), vw: window.innerWidth, vh: window.innerHeight,
+      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, desk: isDesk(), vw: window.innerWidth, vh: window.innerHeight,
     };
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
@@ -484,8 +489,14 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   confirm() {
     const p = this.state.parsed; if (!p) return;
-    this.setState(x => ({ ph: 'idle', parsed: null, items: [p, ...x.items] }));
+    const dest = { Evento: 'cal', Attività: 'cal', Spesa: 'review', Abitudine: 'review' }[p.tipo] || null;
+    this.setState(x => ({ ph: 'idle', parsed: null, items: [p, ...x.items], absorb: p.title, absN: (x.absN || 0) + 1, flash: dest, typing: false, text: '' }));
     this.push([{ t: '✓ ' + p.title.toLowerCase() + ' · ' + DEST[p.tipo], ink: '#cfe06a' }]);
+    try { navigator.vibrate && navigator.vibrate([18, 60, 28]); } catch (e) {}
+    this.later(() => this.setState(x => ({ pulse: (x.pulse || 0) + 1 })), 560);
+    clearTimeout(this.absT); this.absT = setTimeout(() => this.setState({ absorb: null }), 900);
+    clearTimeout(this.flT); this.flT = setTimeout(() => this.setState({ flash: null }), 2600);
+    this.later(() => this.flashToast('Salvato · ' + DEST[p.tipo]), 650);
   }
   edit() { const p = this.state.parsed; this.setState({ ph: 'input', text: p ? p.title : '', parsed: null, typing: true }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 50); }
   cancel() { this.setState({ ph: 'idle', parsed: null, text: '' }); this.push([{ t: 'VEGA › annullato.', ink: '#6a6d55' }]); }
@@ -626,6 +637,12 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     ];
   }
 
+  absorbEl(dy, size) {
+    const s = this.state; if (!s.absorb) return null;
+    return h('span', { key: 'abs' + s.absN, 'aria-hidden': true, style: { position: 'absolute', left: '50%', top: '50%', '--dy': dy + 'px', font: `500 ${size}px/1.05 ${BIG}`, color: P.hi, whiteSpace: 'nowrap', pointerEvents: 'none', textShadow: `0 0 18px rgba(${P.rgb},.8)`, animation: 'absorb .85s cubic-bezier(.5,0,.75,0) forwards', zIndex: 3 } }, s.absorb);
+  }
+  navFx(k) { return this.state.flash === k ? { color: P.acc, animation: 'navflash 1.3s ease-out 2' } : {}; }
+
   /* ───────── PHONE ───────── */
   renderOnb() {
     const s = this.state, vh = s.vh, coreS = Math.round(Math.min(280, Math.min(s.vw, 430) - 60, vh * .3));
@@ -659,13 +676,14 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
 
   renderHome() {
     const s = this.state, ph = s.ph, coreS = Math.round(Math.min(360, s.vw - 16, s.vh * .46));
-    const typing = !!s.typing && ph !== 'confirm', showLine = !s.typing && ph !== 'confirm';
+    const typing = !!s.typing && ph !== 'confirm', showLine = !s.typing && ph !== 'confirm' && !s.absorb;
     return h('div', { style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: TOP, paddingBottom: BOT } },
       h('div', { style: css(`margin-top:14px;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`) }, STAT[ph]),
       h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', flex: 'none', marginTop: 10, width: coreS, height: coreS, WebkitTapHighlightColor: 'transparent' } },
-        h(Core, { key: 'home', size: coreS, count: 1250, state: CORE_ST[ph], calm: s.calm })),
-      h('div', { style: css('flex:1;align-self:stretch;padding:0 32px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center') },
-        showLine && h('span', { onClick: () => this.openType(), style: st('cursor:text;font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
+        h(Core, { key: 'home', size: coreS, count: 1250, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse })),
+      h('div', { style: css('flex:1;align-self:stretch;padding:0 32px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;position:relative') },
+        this.absorbEl(-(coreS * .55 + 70), 30),
+        showLine && h('span', { key: 'line' + s.absN, onClick: () => this.openType(), style: st('cursor:text;font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
         typing && this.inputEl({ fontSize: 16, textAlign: 'center' }),
         ph === 'confirm' && this.confirmBlock()));
   }
@@ -703,7 +721,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       s.screen === 'review' && this.renderReview(),
       s.screen === 'set' && this.renderSet(),
       s.screen !== 'onb' && h('nav', { style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 'calc(64px + env(safe-area-inset-bottom))', padding: '0 14px env(safe-area-inset-bottom)', display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', alignItems: 'center', zIndex: 4, background: `linear-gradient(transparent,${P.deep} 40%)` } },
-        nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;text-align:center;font-size:9px;letter-spacing:.2em;padding:14px 0;transition:color .2s;-webkit-tap-highlight-color:transparent', { color: s.screen === k ? P.hi : P.faint }) }, l))),
+        nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;text-align:center;font-size:9px;letter-spacing:.2em;padding:14px 0;transition:color .2s;-webkit-tap-highlight-color:transparent', Object.assign({ color: s.screen === k ? P.hi : P.faint }, this.navFx(k))) }, l, this.state.flash === k && h('span', { style: { display: 'block', width: 4, height: 4, borderRadius: 2, margin: '5px auto 0', background: P.acc, boxShadow: `0 0 8px ${P.acc}` } })))),
       this.toastEl('calc(env(safe-area-inset-top) + 12px)'));
   }
   toastEl(top) {
@@ -723,7 +741,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const metrics = [['INDICE', '78', '▲4', P.acc], ['DEEP WORK', '4,2H', '▲35%', P.acc], ['SONNO', '6:40', '▼38m', P.warn], ['SPESE', '€312', '▲€32', P.warn]];
     return h('header', { style: css(`display:flex;align-items:center;gap:28px;padding:0 24px;border-bottom:1px solid ${P.line}`) },
       h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, 'VEGA'), h('span', { style: css(LBL) }, 'life os · sett. 49')),
-      h('nav', { style: css('display:flex;gap:4px') }, nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;padding:8px 12px;border-radius:7px;font-size:10px;letter-spacing:.18em;transition:all .2s', { background: s.screen === k ? P.ink : 'transparent', color: s.screen === k ? P.bg : P.mute }) }, l))),
+      h('nav', { style: css('display:flex;gap:4px') }, nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;padding:8px 12px;border-radius:7px;font-size:10px;letter-spacing:.18em;transition:all .2s', Object.assign({ background: s.screen === k ? P.ink : 'transparent', color: s.screen === k ? P.bg : P.mute }, this.navFx(k))) }, l))),
       h('div', { style: css('display:flex;gap:22px;margin-left:auto') }, metrics.map(([k, v, d, c]) => h('div', { key: k, style: css('display:flex;flex-direction:column;gap:1px') },
         h('span', { style: css(LBL) }, k), h('span', { style: css('display:flex;gap:6px;align-items:baseline') }, h('span', { style: css(`font:500 22px/1 ${BIG};color:${P.hi}`) }, v), h('span', { style: st('font-size:9.5px', { color: c }) }, d))))),
       h('div', { style: css(`font-size:11px;color:${P.dim};display:flex;gap:6px;align-items:center;white-space:nowrap`) }, clock(new Date(s.now)), h('span', { style: { color: P.acc, animation: 'blink 1.4s steps(1) infinite' } }, '●'), 'LIVE'));
@@ -766,11 +784,12 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, STAT[ph]),
         h('div', { style: css('position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%') },
           h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', width: coreS, height: coreS, position: 'relative' } },
-            h(Core, { key: 'dhome', size: coreS, count: 1700, state: CORE_ST[ph], calm: s.calm }),
+            h(Core, { key: 'dhome', size: coreS, count: 1700, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }),
             h('div', { style: css(`position:absolute;left:-6%;top:14%;padding:5px 9px;border:1px solid ${P.dim};background:rgba(7,7,5,.6);font-size:9.5px;line-height:1.5;color:${P.ink}`) }, h('div', { style: css(LBL) }, 'stato'), STAT[ph].toLowerCase()),
             h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${s.parsed.area.toLowerCase()}` : '→ priorità · deck 0.97'))),
-        h('div', { style: css('min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px') },
-          ph === 'confirm' ? this.confirmBlock(true) : h('span', { style: st('font-size:15px;line-height:1.6;text-wrap:balance', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
+        h('div', { style: css('min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
+          this.absorbEl(-(coreS * .5 + 60), 40),
+          ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:balance;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
         h('div', { style: css(`width:min(560px,100%);display:flex;align-items:center;gap:10px;margin-top:14px;padding:0 6px 0 16px;height:48px;border:1px solid ${P.line2};border-radius:12px;background:rgba(7,7,5,.5)`) },
           h('span', { style: { color: P.acc } }, '›'),
           this.inputEl({ fontSize: 14 }),

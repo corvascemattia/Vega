@@ -22,6 +22,8 @@
   ::-webkit-scrollbar { width: 0; }
   input { font-family: inherit; }
   @keyframes blink { 50% { opacity: 0; } }
+  @keyframes absorb { 0% { opacity: 1; transform: translate(-50%,-50%) scale(1); filter: blur(0); } 70% { opacity: .9; } 100% { opacity: 0; transform: translate(-50%, calc(-50% + var(--dy))) scale(.12); filter: blur(3px); } }
+  @keyframes navflash { 0% { text-shadow: none; } 35% { text-shadow: 0 0 12px #cfe06a, 0 0 2px #cfe06a; } 100% { text-shadow: none; } }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   .press:active { transform: scale(.98); }
@@ -51,6 +53,6 @@
 </script>
 <script src="./react.js"></script>
 <script src="./react-dom.js"></script>
-<script src="./app.js?v=3"></script>
+<script src="./app.js?v=5"></script>
 </body>
 </html>
