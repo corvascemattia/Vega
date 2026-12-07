@@ -9,7 +9,7 @@ const rgb2hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max
 const hsl2rgb = (hh, s, l) => { hh = ((hh % 360) + 360) % 360 / 360; const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
   const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q; return s === 0 ? [l, l, l].map(v => Math.round(v * 255)) : [f(hh + 1 / 3), f(hh), f(hh - 1 / 3)].map(v => Math.round(v * 255)); };
 const BASE_HUE = Math.round(rgb2hsl(0xcf, 0xe0, 0x6a)[0]);
-const KEEP = /^(ff8a66|255,138,102)$/i; /* the warning orange stays orange */
+const KEEP = /^(ff8a66|255,138,102|255,176,112)$/i; /* the warning orange stays orange */
 let SHIFT = 0, RC = new Map(), RS = new WeakMap();
 const turn = (r, g, b) => { const [hh, s, l] = rgb2hsl(r, g, b); return hsl2rgb(hh + SHIFT, s, l); };
 const hx = n => n.toString(16).padStart(2, '0');
@@ -82,6 +82,23 @@ const WEEK_H = [6.5, 4.1, 5.2, 3.4, 6.0, 2.2, 1.0];
 const INDEX_HIST = [61, 66, 64, 70, 69, 72, 74, 78];
 const AREAS = [['Lavoro', 82, 0], ['Salute', 64, 0], ['Sonno', 41, 1], ['Spese', 100, 1], ['Crescita', 30, 0]];
 
+/* Live signals the canvases read every frame (no React re-render needed). */
+const VOX = { lvl: 0, real: false, kickT: 0 };            /* voice loudness: mic (real) or word beats (kickT) */
+const TILT = { x: 0, y: 0, on: false, asked: false };     /* phone tilt, -1..1 */
+let INTRO_DONE = false;
+const RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const kick = () => { VOX.kickT = performance.now(); };
+/* Time of day: brighter and quicker in the morning, slower and warmer at night. */
+const TOD = () => { const d = new Date(), t = d.getHours() + d.getMinutes() / 60;
+  return t >= 6 && t < 11 ? { spd: 1.25, bright: 1.12, warm: 0 } : t < 18 ? { spd: 1, bright: 1, warm: 0 } : t < 22 ? { spd: .8, bright: .94, warm: .35 } : { spd: .6, bright: .84, warm: .6 }; };
+const startTilt = () => {
+  if (TILT.asked) return; TILT.asked = true;
+  const go = () => window.addEventListener('deviceorientation', e => { if (e.gamma == null) return; TILT.on = true; TILT.x = Math.max(-1, Math.min(1, e.gamma / 30)); TILT.y = Math.max(-1, Math.min(1, ((e.beta || 0) - 45) / 30)); });
+  const D = window.DeviceOrientationEvent;
+  if (D && typeof D.requestPermission === 'function') D.requestPermission().then(r => { if (r === 'granted') go(); }).catch(() => {});
+  else if (D) go();
+};
 const CS = {
   idle: { rot: .05, amp: .07, ripple: 0, bright: .62, swirl: 0 },
   listening: { rot: .08, amp: .12, ripple: .25, bright: .82, swirl: 0 },
@@ -117,10 +134,17 @@ class Core extends React.Component {
       if (i < N * .14) P.push({ fil: true, arc: ARCS[i % 7], t: Math.random(), sp: .03 + Math.random() * .05, off: (Math.random() - .5) * .06, s: Math.random() });
       else { const [dx, dy, dz] = unit(); P.push({ dx, dy, dz, r: Math.pow(Math.random(), .45), s: Math.random(), ph: Math.random() * 6.28 }); }
     }
+    /* Intro: particles fly in from all over and gather into the core (once per visit). */
+    this.intro = this.props.intro && !INTRO_DONE && !RM; if (this.props.intro) INTRO_DONE = true;
+    for (const p of P) { const a = Math.random() * 6.283, d = S * (.55 + Math.random() * .9); p.x0 = S / 2 + Math.cos(a) * d; p.y0 = S / 2 + Math.sin(a) * d; p.dl = Math.random() * .55; }
+    this.vl = 0; let tod = TOD(), todAt = 0;
     let t0 = performance.now();
     const loop = now => {
       const dt = Math.min(50, now - t0) / 1000; t0 = now; const T = now / 1000; this.T = T;
-      const tg = CS[this.props.state] || CS.idle, L = this.L, f = Math.min(1, dt * 3), calm = this.props.calm ? .4 : 1;
+      if (T - todAt > 30) { tod = TOD(); todAt = T; }
+      if (this.intro && this.iT == null) this.iT = T;
+      const ip = this.intro ? Math.min(1, (T - this.iT) / 1.9) : 1; if (ip >= 1) this.intro = false;
+      const tg = CS[this.props.state] || CS.idle, L = this.L, f = Math.min(1, dt * 3), calm = (this.props.calm ? .4 : 1) * tod.spd;
       for (const k in tg) L[k] += (tg[k] - L[k]) * f;
       this.ang += dt * L.rot * calm;
       if (this.props.pulse !== this.lp) { if (this.lp !== undefined) this.pT = T; this.lp = this.props.pulse; }
@@ -129,18 +153,25 @@ class Core extends React.Component {
       if (pk < 1) this.ang += dt * 1.6 * (1 - pk);
       const pt = this.ptr, live = this.props.interactive;
       this.inf += ((live && pt.on ? 1 : 0) - this.inf) * Math.min(1, dt * 5);
-      this.ty += ((live && pt.on ? (pt.x / S - .5) * 1.1 : 0) - this.ty) * Math.min(1, dt * 3);
-      this.tp += ((live && pt.on ? (pt.y / S - .5) * .9 : 0) - this.tp) * Math.min(1, dt * 3);
+      const tl = live && TILT.on && !pt.on;
+      this.ty += ((live && pt.on ? (pt.x / S - .5) * 1.1 : tl ? TILT.x * .7 : 0) - this.ty) * Math.min(1, dt * 3);
+      this.tp += ((live && pt.on ? (pt.y / S - .5) * .9 : tl ? TILT.y * .45 : 0) - this.tp) * Math.min(1, dt * 3);
+      /* voice: real mic level while listening (where available), word beats while VEGA talks */
+      const kv = VOX.kickT ? Math.exp(-(now - VOX.kickT) / 200) : 0, vt = Math.max(VOX.real ? VOX.lvl : 0, kv);
+      this.vl += (vt - this.vl) * Math.min(1, dt * 14); const vl = this.vl, voiced = VOX.real || now - VOX.kickT < 1500;
+      if (this.props.beat !== this.lb) { if (this.lb !== undefined && this.props.beat) this.bT = T; this.lb = this.props.beat; }
+      const bk = this.bT ? (T - this.bT) / 1.6 : 9, beat = bk < 1 ? Math.sin(Math.PI * bk) * (1 - bk) : 0;
       this.ang += this.spin * dt; this.spin *= Math.exp(-dt * 1.6);
       const pr = this.pressT == null ? 9 : (T - this.pressT) / .7, tap = pr < 1 ? Math.sin(Math.PI * pr) * (1 - pr) * .5 : 0;
-      const boom2 = boom + tap, inf = this.inf, rad = S * .22;
-      const cx = S / 2, R = S * .31, b = Math.min(1.9, L.bright + Math.abs(boom2) * .9 + inf * .22), ct = Math.cos(.3 + this.tp), sn = Math.sin(.3 + this.tp), rip = L.ripple * (this.props.calm ? .5 : 1);
-      const env = (.55 + .45 * Math.sin(T * 6.3) * Math.sin(T * 2.1 + 1)) * (.7 + .3 * Math.sin(T * 17));
+      const boom2 = boom + tap + beat * .6 + vl * .22, inf = this.inf, rad = S * .22;
+      const cx = S / 2, R = S * .31, b = Math.min(1.9, (L.bright + Math.abs(boom2) * .9 + inf * .22 + vl * .3) * tod.bright) * (.35 + .65 * ip), ct = Math.cos(.3 + this.tp), sn = Math.sin(.3 + this.tp), rip = L.ripple * (this.props.calm ? .5 : 1);
+      const env = voiced ? .2 + vl * 1.3 : (.55 + .45 * Math.sin(T * 6.3) * Math.sin(T * 2.1 + 1)) * (.7 + .3 * Math.sin(T * 17));
       x.clearRect(0, 0, S, S); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 1;
       const glow = (r, col) => { const g = x.createRadialGradient(cx, cx, 0, cx, cx, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); };
       glow(R * 1.75, `rgba(170,195,80,${.10 * b})`);
       glow(R * 1.05, `rgba(215,230,120,${.20 * b + .08 * rip * env})`);
       glow(R * .5, `rgba(255,250,205,${.5 * b + .2 * rip * env})`);
+      if (tod.warm) glow(R * 1.3, `rgba(255,176,112,${.07 * tod.warm * b})`);
       for (const p of P) {
         let X, Y, Z, col;
         if (p.fil) {
@@ -159,6 +190,8 @@ class Core extends React.Component {
         const ca = Math.cos(a), sa = Math.sin(a);
         const X2 = X * ca + Z * sa; let Z2 = -X * sa + Z * ca; const Y2 = Y * ct - Z2 * sn; Z2 = Y * sn + Z2 * ct;
         const k = 1.9 / (2.6 - Z2); let sx = cx + X2 * R * k, sy = cx + Y2 * R * k;
+        if (ip < 1) { const k = Math.max(0, Math.min(1, (ip * 1.9 - p.dl) / 1.25)), e = 1 - Math.pow(1 - k, 3); sx = p.x0 + (sx - p.x0) * e; sy = p.y0 + (sy - p.y0) * e; }
+        if (beat) sy += beat * p.s * p.s * S * .07;
         if (inf > .01) { const ex = sx - pt.x, ey = sy - pt.y, dd = Math.hypot(ex, ey) || 1; if (dd < rad) { const f = (1 - dd / rad), push = f * f * rad * .55 * inf; sx += ex / dd * push; sy += ey / dd * push; } }
         const dep = Math.max(0, Math.min(1, (Z2 + 1.3) / 2.6));
         const al = (.22 + .78 * dep) * b * (p.fil ? .5 : (1 - p.r * .5)) * (.8 + .2 * Math.sin(T * 1.6 + (p.ph || p.t * 6)));
@@ -333,6 +366,53 @@ class Stream extends React.Component {
   render() { return h('div', { ref: this.wrap, style: { position: 'relative', width: '100%', height: this.props.height || 110 } }, h('canvas', { ref: this.ref, style: { display: 'block', position: 'absolute', top: 0, left: 0 } })); }
 }
 
+/* Text that "decodes" from random glyphs into the real words. */
+const GLYPH = '#%&*/<>=+01ABCDEFGHJKLMNPRSTVXZ';
+class Decode extends React.Component {
+  constructor(p) { super(p); this.state = { t: RM ? p.text : '' }; }
+  componentDidMount() { this.run(); }
+  componentDidUpdate(pp) { if (pp.text !== this.props.text) this.run(); }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); }
+  run() {
+    cancelAnimationFrame(this.raf); const full = String(this.props.text);
+    if (RM) return this.setState({ t: full });
+    const t0 = performance.now() + (this.props.delay || 0), dur = this.props.dur || 600; let last = 0;
+    const step = now => {
+      const k = Math.max(0, Math.min(1, (now - t0) / dur)), n = Math.floor(k * full.length);
+      if (now - last > 45 || k >= 1) { last = now; let o = full.slice(0, n); for (let i = n; i < full.length; i++) o += full[i] === ' ' ? ' ' : GLYPH[(Math.random() * GLYPH.length) | 0]; this.setState({ t: o }); }
+      if (k < 1) this.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+  render() { return h('span', { style: this.props.style, 'aria-label': this.props.text }, this.state.t); }
+}
+
+/* Background dust: a few points rising slowly behind every screen. */
+class Dust extends React.Component {
+  constructor(p) { super(p); this.ref = React.createRef(); }
+  componentDidMount() {
+    const c = this.ref.current, x = c.getContext('2d');
+    const size = () => { const d = Math.min(2, window.devicePixelRatio || 1); this.W = window.innerWidth; this.H = window.innerHeight; c.width = this.W * d; c.height = this.H * d; x.setTransform(d, 0, 0, d, 0, 0);
+      const n = Math.min(80, Math.round(this.W * this.H / 16000)); this.pts = Array.from({ length: n }, () => ({ x: Math.random() * this.W, y: Math.random() * this.H, sp: 6 + Math.random() * 16, s: Math.random(), ph: Math.random() * 6.28 })); };
+    size(); this.onR = () => size(); window.addEventListener('resize', this.onR);
+    let t0 = performance.now();
+    const loop = now => {
+      const dt = Math.min(50, now - t0) / 1000, T = now / 1000, calm = this.props.calm ? .35 : 1; t0 = now;
+      x.clearRect(0, 0, this.W, this.H); x.fillStyle = P.acc;
+      for (const p of this.pts) {
+        p.y -= dt * p.sp * calm; if (p.y < -4) { p.y = this.H + 4; p.x = Math.random() * this.W; }
+        const tw = .5 + .5 * Math.sin(T * (1 + p.s) + p.ph);
+        x.globalAlpha = (.06 + p.s * .22) * (.4 + .6 * tw); const z = .8 + p.s * 1.4;
+        x.fillRect(p.x + Math.sin(T * .5 + p.ph) * 6, p.y, z, z);
+      }
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); window.removeEventListener('resize', this.onR); }
+  render() { return h('canvas', { ref: this.ref, 'aria-hidden': true, style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: -1 } }); }
+}
+
 /* Number that counts up on mount. */
 class CountUp extends React.Component {
   constructor(p) { super(p); this.state = { v: 0 }; }
@@ -423,7 +503,7 @@ class App extends React.Component {
       sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
       tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
       persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, vw: window.innerWidth, vh: window.innerHeight,
+      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, vw: window.innerWidth, vh: window.innerHeight,
     };
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
@@ -432,10 +512,51 @@ class App extends React.Component {
   componentDidMount() {
     this.setState({ desk: isDesk(this.state.view) });
     if (this.state.onboarded) this.enterHome();
-    this.tick = setInterval(() => this.setState({ now: Date.now() }), 1000);
+    this.tick = setInterval(() => { this.setState({ now: Date.now() }); this.checkBeat(); }, 1000);
+    if (this.state.onboarded && !RM) { this.setState({ introOn: true }); this.later(() => this.setState({ introOn: false }), 2600); }
+    if (!(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function')) startTilt();
+    this.beatDone = {};
     this.onResize = () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.setState({ desk: isDesk(this.state.view), vw: window.innerWidth, vh: window.innerHeight }), 150); };
     window.addEventListener('resize', this.onResize);
     this.syncCycle();
+  }
+  /* Mic level drives the core while you talk (not on iPhone, where it can clash with dictation). */
+  startMic() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (IOS || this.mic || !AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    this.mic = { pending: true };
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(st => {
+      if (!this.mic || this.state.ph !== 'listen') { st.getTracks().forEach(t => t.stop()); this.mic = null; return; }
+      const ac = new AC(), an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(st).connect(an);
+      const buf = new Uint8Array(an.fftSize); this.mic = { st, ac }; VOX.real = true;
+      const loop = () => { an.getByteTimeDomainData(buf); let sum = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; } VOX.lvl += (Math.min(1, Math.sqrt(sum / buf.length) * 7) - VOX.lvl) * .35; this.micRaf = requestAnimationFrame(loop); };
+      loop();
+    }).catch(() => { this.mic = null; });
+  }
+  stopMic() {
+    cancelAnimationFrame(this.micRaf); const m = this.mic; this.mic = null; VOX.real = false; VOX.lvl = 0;
+    if (m && m.st) { m.st.getTracks().forEach(t => t.stop()); try { m.ac.close(); } catch (e) {} }
+  }
+  /* Next appointment: a beat leaves the core with a heads-up (once soon after opening, and 15 min before each one). */
+  checkBeat() {
+    const s = this.state; if (!this.beatDone || s.screen !== 'home' || s.ph !== 'idle' || !s.onboarded || s.absorb) return;
+    const d = new Date(), mins = d.getHours() * 60 + d.getMinutes();
+    const nx = (EVENTS[0] || []).map(e => { const [a, b] = e[0].split(':').map(Number); return { m: a * 60 + b, e }; }).filter(v => v.m > mins).sort((a, b) => a.m - b.m)[0];
+    if (!nx) return;
+    const left = nx.m - mins, first = !this.beatIntro && this.homeAt && Date.now() - this.homeAt > 7000, soon = left <= 15 && !this.beatDone[nx.e[1]];
+    if (!first && !soon) return;
+    this.beatIntro = true; if (soon) { this.beatDone[nx.e[1]] = true; navigator.vibrate && navigator.vibrate([20, 60, 20]); }
+    this.setState(x => ({ beat: { n: (x.beat ? x.beat.n : 0) + 1, title: nx.e[1], at: nx.e[0], left }, beatOn: true }));
+    clearTimeout(this.bt); this.bt = setTimeout(() => this.setState({ beatOn: false }), 6500);
+  }
+  beatEls(beamTop, beamH, chipStyle) {
+    const s = this.state, b = s.beat; if (!s.beatOn || !b || s.ph !== 'idle') return null;
+    const left = b.left >= 60 ? `tra ${Math.floor(b.left / 60)} h ${b.left % 60} min` : `tra ${b.left} min`;
+    return [
+      h('div', { key: 'beam' + b.n, 'aria-hidden': true, style: { position: 'absolute', left: '50%', top: beamTop, height: beamH, width: 2, marginLeft: -1, pointerEvents: 'none', transformOrigin: 'top', background: `linear-gradient(${P.hi}, rgba(${P.rgb},.6) 60%, rgba(${P.rgb},0))`, boxShadow: `0 0 12px rgba(${P.rgb},.7)`, animation: 'beam 2.4s cubic-bezier(.2,.8,.2,1) .35s both', zIndex: 2 } }),
+      h('div', { key: 'chip' + b.n, role: 'status', style: Object.assign({ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap', padding: '8px 13px', borderRadius: 8, border: `1px solid ${P.dim}`, background: 'rgba(7,7,5,.75)', fontSize: 11, color: P.ink, animation: 'chip 6.2s ease-out .9s both', zIndex: 3, pointerEvents: 'none' }, chipStyle) },
+        h('span', { style: { color: P.acc } }, '● '), h(Decode, { text: `${b.at} · ${b.title}`, delay: 900 }), h('span', { style: { color: P.mute, marginLeft: 10 } }, left)),
+    ];
   }
   /* Colour cycle: turns the hue a little every frame-ish, ~50 s for a full turn. */
   syncCycle() {
@@ -444,17 +565,19 @@ class App extends React.Component {
   }
   componentDidUpdate() {
     this.syncCycle();
+    if (this.state.ph !== 'listen' && this.mic) this.stopMic();
     const o = {}; SAVED.forEach(k => { o[k] = this.state[k]; });
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) {}
   }
-  componentWillUnmount() { clearInterval(this.tick); clearInterval(this.cyc); window.removeEventListener('resize', this.onResize); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
+  componentWillUnmount() { clearInterval(this.tick); clearInterval(this.cyc); this.stopMic(); window.removeEventListener('resize', this.onResize); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
   later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
   flashToast(t) { this.setState({ toast: t, toastOn: true }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toastOn: false }), 1900); }
   push(lines) { const ts = clock(new Date()); this.setState(s => ({ log: [...s.log, ...lines.map(l => ({ ts, ...l }))].slice(-14) })); }
   enterHome() {
+    this.homeAt = Date.now();
     this.setState({ screen: 'home', onboarded: true, log: [{ ts: clock(new Date()), t: this.state.briefing ? 'Buongiorno. Priorità di oggi: il deck, entro le 14:00.' : 'Buongiorno. Tocca il nucleo per parlare.' }] });
   }
-  go(k) { if (k === 'home' && this.state.screen === 'home') return; this.setState({ screen: k, wipeArm: false }); }
+  go(k) { if (k === this.state.screen) return; this.navN = (this.navN || 0) + 1; this.setState({ screen: k, wipeArm: false }); }
   openType() { if (['think', 'speak', 'listen'].includes(this.state.ph)) return; this.setState({ typing: true, ph: this.state.ph === 'confirm' ? 'confirm' : 'input' }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 30); }
   wipe() {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
@@ -462,7 +585,7 @@ class App extends React.Component {
   }
   setTgt(key, d, min, max) { this.setState(x => ({ tgt: { ...x.tgt, [key]: Math.max(min, Math.min(max, x.tgt[key] + d)) } })); }
   startVoice() {
-    const s = this.state;
+    const s = this.state; startTilt();
     if (s.ph === 'listen' && this.rec) { this.rec.stop(); return; }
     if (s.ph === 'listen' || s.ph === 'think' || s.ph === 'speak') return;
     window.speechSynthesis && window.speechSynthesis.cancel();
@@ -472,11 +595,11 @@ class App extends React.Component {
         const rec = new SR(); this.rec = rec;
         rec.lang = 'it-IT'; rec.interimResults = true; rec.continuous = false;
         let heard = false;
-        rec.onresult = e => { heard = true; this.setState({ text: Array.from(e.results).map(r => r[0].transcript).join('') }); };
+        rec.onresult = e => { heard = true; kick(); this.setState({ text: Array.from(e.results).map(r => r[0].transcript).join('') }); };
         rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.srFailed = true; this.rec = null; this.setState({ ph: 'idle' }, () => this.startVoice()); } };
         rec.onend = () => { this.rec = null; if (heard && this.state.text.trim()) { this.setState({ ph: 'input' }, () => this.submit()); } else if (this.state.ph === 'listen') this.setState({ ph: 'idle', text: '' }); };
         this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null });
-        rec.start(); return;
+        rec.start(); this.startMic(); return;
       } catch (e) { this.srFailed = true; }
     }
     // Fallback: simulated dictation of a sample phrase.
@@ -484,7 +607,7 @@ class App extends React.Component {
     this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null, n: s.n + 1 });
     let i = 0;
     const iv = setInterval(() => {
-      i += 1; this.setState({ text: full.slice(0, i) });
+      i += 1; this.setState({ text: full.slice(0, i) }); if (/[aeiouàèéìòù]/i.test(full[i - 1] || '')) kick();
       if (i >= full.length) { clearInterval(iv); this.later(() => this.submit(), 450); }
     }, 50);
     this.timers.push(iv);
@@ -548,12 +671,12 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   speak(full, fromAI) {
     if (!fromAI) full = PERSONA[this.state.persona].wrap(full);
     if (this.state.voice && window.speechSynthesis) {
-      try { const u = new SpeechSynthesisUtterance(full); u.lang = 'it-IT'; u.rate = 1.02; const v = window.speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('it')); if (v) u.voice = v; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
+      try { const u = new SpeechSynthesisUtterance(full); u.lang = 'it-IT'; u.rate = 1.02; const v = window.speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('it')); if (v) u.voice = v; u.onboundary = kick; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
     }
     this.setState({ ph: 'speak' }); this.push([{ t: '', ink: '#f3f5e2' }]);
     let i = 0;
     const iv = setInterval(() => {
-      i += 2;
+      i += 2; if (/ /.test(full.slice(i - 2, i)) || i === 2) kick();
       this.setState(x => { const lg = x.log.slice(); lg[lg.length - 1] = { ...lg[lg.length - 1], t: full.slice(0, i) }; return { log: lg }; });
       if (i >= full.length) { clearInterval(iv); this.later(() => this.setState({ ph: 'idle', lineUntil: Date.now() + 6000 }), 500); }
     }, 26);
@@ -776,10 +899,11 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     /* the core sits in the middle of the free space; words appear below it only while VEGA is talking */
     const areaTop = 40, areaBot = s.vh - 64, coreY = (areaTop + areaBot) / 2, boxY = areaBot - 34 - 65;
     return h('div', { style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' } },
-      h('div', { style: st(`position:absolute;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`, { top: `calc(${TOP} + 14px)` }) }, STAT[ph]),
+      h('div', { style: st(`position:absolute;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`, { top: `calc(${TOP} + 14px)` }) }, h(Decode, { text: STAT[ph], dur: 450 })),
       h('div', { style: { position: 'absolute', left: 0, right: 0, top: TOP, bottom: BOT, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 24 } },
         h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', flex: 'none', width: coreS, height: coreS, WebkitTapHighlightColor: 'transparent' } },
-          h(Core, { key: 'home', size: coreS, count: 1500, interactive: true, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }))),
+          h(Core, { key: 'home', size: coreS, count: 1500, interactive: true, intro: true, beat: s.beat && s.beat.n, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }))),
+      this.beatEls(coreY + coreS * .2, Math.max(20, boxY - coreY - coreS * .2 - 10), { top: boxY }),
       h('div', { style: st('position:absolute;left:0;right:0;padding:0 32px;height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;pointer-events:none', { bottom: `calc(${BOT} + 34px)` }) },
         this.absorbEl(-(boxY - coreY), 30),
         showLine && h('span', { key: 'line' + s.absN, style: st('font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s;animation:rise .5s both;text-shadow:0 0 12px #070705,0 0 4px #070705', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
@@ -793,7 +917,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   renderCal() {
     return this.phoneScroll([
-      h('div', { key: 'h', style: css('display:flex;justify-content:space-between;align-items:baseline') }, h('span', { style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, 'DICEMBRE'), h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'SETT. 49')),
+      h('div', { key: 'h', style: css('display:flex;justify-content:space-between;align-items:baseline') }, h('span', { style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: 'DICEMBRE' })), h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'SETT. 49')),
       h('div', { key: 'w' }, this.weekStrip()),
       h('div', { key: 's', style: css(`border:1px solid ${P.line2};border-radius:10px;padding:8px 0 0;background:rgba(207,224,106,.02)`) }, h('div', { style: css(LBL + ';padding:0 12px') }, 'CARICO SETTIMANA'), this.loadStream(110)),
       h('div', { key: 'l' }, this.agendaList()),
@@ -810,16 +934,20 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     ]);
   }
   renderSet() {
-    return this.phoneScroll([h('span', { key: 't', style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, 'IMPOSTAZIONI'), ...this.settingsBody()]);
+    return this.phoneScroll([h('span', { key: 't', style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: 'IMPOSTAZIONI' })), ...this.settingsBody()]);
   }
   renderPhone() {
     const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOST.']];
     return h('div', { style: { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(90% 46% at 50% 46%,#1f220d 0%,${P.bg} 55%,${P.deep} 100%)` } },
-      s.screen === 'onb' && this.renderOnb(),
-      s.screen === 'home' && this.renderHome(),
-      s.screen === 'cal' && this.renderCal(),
-      s.screen === 'review' && this.renderReview(),
-      s.screen === 'set' && this.renderSet(),
+      h(Dust, { calm: s.calm }),
+      h('div', { key: 'scr-' + s.screen, style: Object.assign({ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, this.enterFx()) },
+        s.screen === 'onb' && this.renderOnb(),
+        s.screen === 'home' && this.renderHome(),
+        s.screen === 'cal' && this.renderCal(),
+        s.screen === 'review' && this.renderReview(),
+        s.screen === 'set' && this.renderSet()),
+      this.scanEl(),
+      this.introEl(),
       s.screen !== 'onb' && h('nav', { style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 'calc(64px + env(safe-area-inset-bottom))', padding: '0 14px env(safe-area-inset-bottom)', display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', alignItems: 'center', zIndex: 4, background: `linear-gradient(transparent,${P.deep} 40%)` } },
         nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;text-align:center;font-size:9px;letter-spacing:.2em;padding:14px 0;transition:color .2s;-webkit-tap-highlight-color:transparent', Object.assign({ color: s.screen === k ? P.hi : P.faint }, this.navFx(k))) }, l, this.state.flash === k && h('span', { style: { display: 'block', width: 4, height: 4, borderRadius: 2, margin: '5px auto 0', background: P.acc, boxShadow: `0 0 8px ${P.acc}` } })))),
       this.toastEl('calc(env(safe-area-inset-top) + 12px)'));
@@ -833,14 +961,14 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   pane(title, right, body, style, key) {
     return h('section', { key: key || title, style: st(`border:1px solid ${P.line2};border-radius:12px;background:rgba(207,224,106,.018);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden`, style) },
       h('div', { style: css(`display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid ${P.row}`) },
-        h('span', { style: css(LBL + ';color:' + P.dim) }, h('span', { style: { color: P.acc } }, '● '), title), right != null && h('span', { style: css(LBL) }, right)),
+        h('span', { style: css(LBL + ';color:' + P.dim) }, h('span', { style: { color: P.acc } }, '● '), h(Decode, { text: title })), right != null && h('span', { style: css(LBL) }, right)),
       h('div', { style: css('padding:12px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto') }, body));
   }
   deskHeader() {
     const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOSTAZIONI']];
     const metrics = [['INDICE', '78', '▲4', P.acc], ['DEEP WORK', '4,2H', '▲35%', P.acc], ['SONNO', '6:40', '▼38m', P.warn], ['SPESE', '€312', '▲€32', P.warn]];
     return h('header', { style: css(`display:flex;align-items:center;gap:28px;padding:0 24px;border-bottom:1px solid ${P.line}`) },
-      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, 'VEGA'), h('span', { style: css(LBL) }, 'life os · sett. 49')),
+      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, h(Decode, { text: 'VEGA', dur: 900 })), h('span', { style: css(LBL) }, 'life os · sett. 49')),
       h('nav', { style: css('display:flex;gap:4px') }, nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;padding:8px 12px;border-radius:7px;font-size:10px;letter-spacing:.18em;transition:all .2s', Object.assign({ background: s.screen === k ? P.ink : 'transparent', color: s.screen === k ? P.bg : P.mute }, this.navFx(k))) }, l))),
       h('div', { style: css('display:flex;gap:22px;margin-left:auto') }, metrics.map(([k, v, d, c]) => h('div', { key: k, style: css('display:flex;flex-direction:column;gap:1px') },
         h('span', { style: css(LBL) }, k), h('span', { style: css('display:flex;gap:6px;align-items:baseline') }, h('span', { style: css(`font:500 22px/1 ${BIG};color:${P.hi}`) }, v), h('span', { style: st('font-size:9.5px', { color: c }) }, d))))),
@@ -881,10 +1009,11 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     return h('div', { style: css('display:grid;grid-template-columns:310px minmax(0,1fr) 330px;gap:18px;padding:18px 22px 22px;min-height:0') },
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0') }, this.logPane(), this.weekPane(), this.areasPane()),
       h('div', { style: css('display:flex;flex-direction:column;align-items:center;min-height:0;position:relative') },
-        h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, STAT[ph]),
+        h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, h(Decode, { text: STAT[ph], dur: 450 })),
         h('div', { style: css('position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%') },
           h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', width: coreS, height: coreS, position: 'relative' } },
-            h(Core, { key: 'dhome', size: coreS, count: 1900, interactive: true, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }),
+            this.beatEls(coreS * .7, coreS * .3 + 40, { top: coreS + 46 }),
+            h(Core, { key: 'dhome', size: coreS, count: 1900, interactive: true, intro: true, beat: s.beat && s.beat.n, state: CORE_ST[ph], calm: s.calm, pulse: s.pulse }),
             h('div', { style: css(`position:absolute;left:-6%;top:14%;padding:5px 9px;border:1px solid ${P.dim};background:rgba(7,7,5,.6);font-size:9.5px;line-height:1.5;color:${P.ink}`) }, h('div', { style: css(LBL) }, 'stato'), STAT[ph].toLowerCase()),
             h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${s.parsed.area.toLowerCase()}` : '→ priorità · deck 0.97'))),
         h('div', { style: css('min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
@@ -916,16 +1045,34 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   renderDesk() {
     const s = this.state;
     const bg = { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(70% 60% at 50% 40%,#1a1d0b 0%,${P.bg} 55%,${P.deep} 100%)`, color: P.ink };
-    if (s.screen === 'onb') return h('div', { style: bg }, h('div', { style: { position: 'relative', width: 440, height: '100%', margin: '0 auto' } }, this.renderOnb()));
+    if (s.screen === 'onb') return h('div', { style: bg }, h(Dust, { calm: s.calm }), h('div', { style: { position: 'relative', width: 440, height: '100%', margin: '0 auto' } }, this.renderOnb()));
     return h('div', { style: Object.assign({ display: 'grid', gridTemplateRows: '72px minmax(0,1fr)' }, bg) },
+      h(Dust, { calm: s.calm }),
       this.deskHeader(),
-      s.screen === 'home' && this.deskHome(),
-      s.screen === 'cal' && this.deskCal(),
-      s.screen === 'review' && this.deskReview(),
-      s.screen === 'set' && this.deskSet(),
+      h('div', { key: 'scr-' + s.screen, style: Object.assign({ display: 'grid', gridTemplateRows: 'minmax(0,1fr)', minHeight: 0 }, this.enterFx()) },
+        s.screen === 'home' && this.deskHome(),
+        s.screen === 'cal' && this.deskCal(),
+        s.screen === 'review' && this.deskReview(),
+        s.screen === 'set' && this.deskSet()),
+      this.scanEl(72),
+      this.introEl(),
       this.toastEl(86));
   }
   render() { setHue(this.state.cycle ? this.state.cyc : this.state.hue); return this.state.desk ? this.renderDesk() : this.renderPhone(); }
+  /* Section change: the new screen materialises top-down behind a scan line. */
+  enterFx() { return RM || !this.navN ? {} : { animation: 'materialize .75s cubic-bezier(.2,.8,.2,1) both' }; }
+  scanEl(top) {
+    if (RM || !this.navN) return null;
+    return h('div', { key: 'scan' + this.navN, 'aria-hidden': true, style: { position: 'absolute', left: 0, right: 0, top: top || 0, bottom: 0, pointerEvents: 'none', zIndex: 6, overflow: 'hidden' } },
+      h('div', { style: { position: 'absolute', left: 0, right: 0, height: 2, background: `linear-gradient(90deg, rgba(${P.rgb},0), ${P.hi} 50%, rgba(${P.rgb},0))`, boxShadow: `0 0 18px 3px rgba(${P.rgb},.55)`, animation: 'scanline .75s cubic-bezier(.2,.8,.2,1) both' } }));
+  }
+  /* Opening: VEGA spells itself out while the particles gather. */
+  introEl() {
+    if (!this.state.introOn) return null;
+    return h('div', { 'aria-hidden': true, style: { position: 'absolute', left: 0, right: 0, top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, pointerEvents: 'none', zIndex: 7, animation: 'introfade 2.5s ease-in-out both' } },
+      h(Decode, { text: 'VEGA', dur: 900, delay: 150, style: { font: `500 58px/1 ${BIG}`, letterSpacing: '.42em', marginRight: '-.42em', color: P.hi, textShadow: `0 0 24px rgba(${P.rgb},.8)` } }),
+      h(Decode, { text: 'LIFE OS · ONLINE', dur: 800, delay: 600, style: { fontSize: 9, letterSpacing: '.3em', color: P.dim } }));
+  }
   lineOn() { const s = this.state; return ['listen', 'think', 'speak'].includes(s.ph) || s.now < s.lineUntil || Date.now() < s.lineUntil; }
 }
 

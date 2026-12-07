@@ -26,6 +26,11 @@
   @keyframes blink { 50% { opacity: 0; } }
   @keyframes absorb { 0% { opacity: 1; transform: translate(-50%,-50%) scale(1); filter: blur(0); } 70% { opacity: .9; } 100% { opacity: 0; transform: translate(-50%, calc(-50% + var(--dy))) scale(.12); filter: blur(3px); } }
   @keyframes navflash { 0% { text-shadow: none; } 35% { text-shadow: 0 0 12px var(--acc,#cfe06a), 0 0 2px var(--acc,#cfe06a); } 100% { text-shadow: none; } }
+  @keyframes materialize { 0% { opacity: 0; clip-path: inset(0 0 100% 0); filter: brightness(1.9) blur(1.5px); } 55% { opacity: 1; filter: brightness(1.25) blur(0); } 100% { opacity: 1; clip-path: inset(0 0 0 0); filter: none; } }
+  @keyframes scanline { 0% { top: 0; opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+  @keyframes introfade { 0% { opacity: 0; } 12% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; letter-spacing: .1em; } }
+  @keyframes beam { 0% { transform: scaleY(0); opacity: 1; } 30% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
+  @keyframes chip { 0% { opacity: 0; transform: translate(-50%, 8px); } 8% { opacity: 1; transform: translate(-50%, 0); } 88% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, 0); } }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   .press:active { transform: scale(.98); }
@@ -55,6 +60,6 @@
 </script>
 <script src="./react.js"></script>
 <script src="./react-dom.js"></script>
-<script src="./app.js?v=8"></script>
+<script src="./app.js?v=9"></script>
 </body>
 </html>
