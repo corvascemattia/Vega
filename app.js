@@ -69,17 +69,19 @@ const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 
 /* Saved between visits (this device only). */
 const SAVE_KEY = 'vega-v2';
-const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view', 'hue', 'cycle'];
+const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view', 'hue', 'cycle', 'theme', 'sound'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
 const P = { bg: '#0c0d07', deep: '#070705', ink: '#e9ecd2', hi: '#f3f5e2', acc: '#cfe06a', dim: '#9da082', mute: '#6a6d55', faint: '#5a5d48', line: '#26281c', line2: '#2c2e1f', row: '#1c1e14', warn: '#ff8a66', rgb: '207,224,106' };
 const FIELD_THEME = { acc: P.acc, rgb: P.rgb, mute: P.mute };
-const BIG = "'Big Shoulders Display', sans-serif";
+const BIG_H = "'Big Shoulders Display', sans-serif", BIG_T = "'IBM Plex Mono', monospace";
+let BIG = BIG_H, THEME = 'holo';
 const pad2 = n => String(n).padStart(2, '0');
 const clock = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 const WEEK_H = [6.5, 4.1, 5.2, 3.4, 6.0, 2.2, 1.0];
 const INDEX_HIST = [61, 66, 64, 70, 69, 72, 74, 78];
+const AREAS_PREV = [74, 70, 52, 88, 26];
 const AREAS = [['Lavoro', 82, 0], ['Salute', 64, 0], ['Sonno', 41, 1], ['Spese', 100, 1], ['Crescita', 30, 0]];
 
 /* Live signals the canvases read every frame (no React re-render needed). */
@@ -413,6 +415,62 @@ class Dust extends React.Component {
   render() { return h('canvas', { ref: this.ref, 'aria-hidden': true, style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: -1 } }); }
 }
 
+/* Interface sounds, synthesised on the fly (no audio files). */
+const SFX = { on: true, ac: null };
+const sfx = kind => {
+  if (!SFX.on) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ac = SFX.ac || (SFX.ac = new AC()); if (ac.state === 'suspended') ac.resume();
+    const t = ac.currentTime;
+    const tone = (f, f2, d, type, vol, dl = 0) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t + dl);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dl + d);
+      g.gain.setValueAtTime(.0001, t + dl); g.gain.exponentialRampToValueAtTime(vol, t + dl + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dl + d);
+      o.connect(g); g.connect(ac.destination); o.start(t + dl); o.stop(t + dl + d + .03);
+    };
+    if (kind === 'tap') { tone(170, 85, .2, 'sine', .14); tone(1700, 2500, .07, 'sine', .025, .02); }
+    else if (kind === 'nav') { tone(880, 1320, .05, 'triangle', .035); tone(1320, 0, .04, 'sine', .015, .04); }
+    else if (kind === 'save') { tone(660, 0, .14, 'sine', .07); tone(990, 0, .2, 'sine', .06, .09); tone(1480, 0, .34, 'sine', .04, .18); }
+    else if (kind === 'beat') { tone(523, 0, .16, 'sine', .06); tone(784, 0, .24, 'sine', .05, .17); }
+    else if (kind === 'click') tone(1400, 900, .03, 'square', .012);
+  } catch (e) {}
+};
+
+/* Film grain (static noise tile) and terminal scanlines. */
+const GRAIN = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
+
+/* Thin line icons for the phone navigation. */
+const ICON = {
+  home: [['circle', { cx: 12, cy: 12, r: 2.2, fill: 'currentColor', stroke: 'none' }], ['ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.6 }], ['ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.6, transform: 'rotate(60 12 12)' }], ['ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.6, transform: 'rotate(-60 12 12)' }]],
+  cal: [['rect', { x: 3.5, y: 5, width: 17, height: 15, rx: 2 }], ['path', { d: 'M3.5 9.5h17M8 3v4M16 3v4' }], ['circle', { cx: 8.5, cy: 14, r: .9, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 12, cy: 14, r: .9, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 15.5, cy: 14, r: .9, fill: 'currentColor', stroke: 'none' }]],
+  review: [['path', { d: 'M3.5 20.5h17M3.5 20.5V4' }], ['path', { d: 'M6.5 16l4-5 3.5 3 5.5-7' }], ['circle', { cx: 19.5, cy: 7, r: 1.3, fill: 'currentColor', stroke: 'none' }]],
+  set: [['path', { d: 'M4 7h9M17 7h3M4 17h3M11 17h9M4 12h4M12 12h8' }], ['circle', { cx: 15, cy: 7, r: 2 }], ['circle', { cx: 9, cy: 17, r: 2 }], ['circle', { cx: 10, cy: 12, r: 2 }]],
+};
+const icon = k => h('svg', { viewBox: '0 0 24 24', width: 23, height: 23, fill: 'none', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', 'aria-hidden': true }, ICON[k].map(([t, a], i) => h(t, Object.assign({ key: i }, a))));
+
+/* Radar of the five life areas: this week, last week and the target (the outer edge). */
+class Radar extends React.Component {
+  constructor(p) { super(p); this.state = { on: RM }; }
+  componentDidMount() { this.t = setTimeout(() => this.setState({ on: true }), 60); }
+  componentWillUnmount() { clearTimeout(this.t); }
+  render() {
+    const { areas, prev } = this.props, n = areas.length, cx = 150, cy = 128, R = 92, on = this.state.on;
+    const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * Math.min(1.15, v / 100); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; };
+    const poly = vals => vals.map((v, i) => pt(i, v).join(',')).join(' ');
+    const grow = { transformOrigin: `${cx}px ${cy}px`, transform: on ? 'scale(1)' : 'scale(0)', transition: 'transform 1.1s cubic-bezier(.2,.8,.2,1)' };
+    return h('svg', { viewBox: '-46 0 392 262', style: { width: '100%', maxWidth: 420, display: 'block', margin: '0 auto', overflow: 'visible' }, role: 'img', 'aria-label': 'Radar delle aree: ' + areas.map(a => a[0] + ' ' + a[1] + '%').join(', ') },
+      h('polygon', { points: poly(areas.map(() => 50)), style: { fill: 'none', stroke: P.line2, strokeWidth: 1 } }),
+      h('polygon', { points: poly(areas.map(() => 100)), style: { fill: 'none', stroke: P.faint, strokeWidth: 1, strokeDasharray: '3 4' } }),
+      areas.map((a, i) => { const [x, y] = pt(i, 100); return h('line', { key: 'ax' + i, x1: cx, y1: cy, x2: x, y2: y, style: { stroke: P.line2, strokeWidth: 1 } }); }),
+      h('polygon', { points: poly(prev), style: Object.assign({ fill: 'none', stroke: P.mute, strokeWidth: 1, strokeDasharray: '2 3' }, grow) }),
+      h('polygon', { points: poly(areas.map(a => a[1])), style: Object.assign({ fill: `rgba(${P.rgb},.16)`, stroke: P.acc, strokeWidth: 1.6, filter: `drop-shadow(0 0 6px rgba(${P.rgb},.5))` }, grow) }),
+      areas.map((a, i) => { const [x, y] = pt(i, a[1]); return h('circle', { key: 'p' + i, cx: x, cy: y, r: 3.2, style: Object.assign({ fill: a[2] ? P.warn : P.hi }, grow) }); }),
+      areas.map((a, i) => { const [x, y] = pt(i, 128), anchor = Math.abs(x - cx) < 8 ? 'middle' : x < cx ? 'end' : 'start';
+        return h('text', { key: 'l' + i, x, y: y + 3, textAnchor: anchor, style: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: P.dim, letterSpacing: '.04em' } }, a[0].toUpperCase() + ' ', h('tspan', { style: { fill: a[2] ? P.warn : P.hi } }, a[1] + '%')); }));
+  }
+}
+
 /* Number that counts up on mount. */
 class CountUp extends React.Component {
   constructor(p) { super(p); this.state = { v: 0 }; }
@@ -503,7 +561,7 @@ class App extends React.Component {
       sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
       tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
       persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, vw: window.innerWidth, vh: window.innerHeight,
+      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, vw: window.innerWidth, vh: window.innerHeight,
     };
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
@@ -545,7 +603,7 @@ class App extends React.Component {
     if (!nx) return;
     const left = nx.m - mins, first = !this.beatIntro && this.homeAt && Date.now() - this.homeAt > 7000, soon = left <= 15 && !this.beatDone[nx.e[1]];
     if (!first && !soon) return;
-    this.beatIntro = true; if (soon) { this.beatDone[nx.e[1]] = true; navigator.vibrate && navigator.vibrate([20, 60, 20]); }
+    this.beatIntro = true; sfx('beat'); if (soon) { this.beatDone[nx.e[1]] = true; navigator.vibrate && navigator.vibrate([20, 60, 20]); }
     this.setState(x => ({ beat: { n: (x.beat ? x.beat.n : 0) + 1, title: nx.e[1], at: nx.e[0], left }, beatOn: true }));
     clearTimeout(this.bt); this.bt = setTimeout(() => this.setState({ beatOn: false }), 6500);
   }
@@ -577,7 +635,7 @@ class App extends React.Component {
     this.homeAt = Date.now();
     this.setState({ screen: 'home', onboarded: true, log: [{ ts: clock(new Date()), t: this.state.briefing ? 'Buongiorno. Priorità di oggi: il deck, entro le 14:00.' : 'Buongiorno. Tocca il nucleo per parlare.' }] });
   }
-  go(k) { if (k === this.state.screen) return; this.navN = (this.navN || 0) + 1; this.setState({ screen: k, wipeArm: false }); }
+  go(k) { if (k === this.state.screen) return; sfx('nav'); this.navN = (this.navN || 0) + 1; this.setState({ screen: k, wipeArm: false }); }
   openType() { if (['think', 'speak', 'listen'].includes(this.state.ph)) return; this.setState({ typing: true, ph: this.state.ph === 'confirm' ? 'confirm' : 'input' }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 30); }
   wipe() {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
@@ -588,6 +646,7 @@ class App extends React.Component {
     const s = this.state; startTilt();
     if (s.ph === 'listen' && this.rec) { this.rec.stop(); return; }
     if (s.ph === 'listen' || s.ph === 'think' || s.ph === 'speak') return;
+    sfx('tap');
     window.speechSynthesis && window.speechSynthesis.cancel();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SR && !this.srFailed) {
@@ -688,7 +747,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     this.setState(x => ({ ph: 'idle', parsed: null, items: [p, ...x.items], absorb: p.title, absN: (x.absN || 0) + 1, flash: dest, typing: false, text: '' }));
     this.push([{ t: '✓ ' + p.title.toLowerCase() + ' · ' + DEST[p.tipo], ink: '#cfe06a' }]);
     try { navigator.vibrate && navigator.vibrate([18, 60, 28]); } catch (e) {}
-    this.later(() => this.setState(x => ({ pulse: (x.pulse || 0) + 1 })), 560);
+    this.later(() => { sfx('save'); this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }, 560);
     clearTimeout(this.absT); this.absT = setTimeout(() => this.setState({ absorb: null }), 900);
     clearTimeout(this.flT); this.flT = setTimeout(() => this.setState({ flash: null }), 2600);
     this.later(() => this.flashToast('Salvato · ' + DEST[p.tipo]), 650);
@@ -752,16 +811,42 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const s = this.state;
     return h(Stream, { key: 'load', data: this.dayLoad().map(v => v + .2), hi: s.day, labels: DOW.map(d => d[0]), fmt: v => Math.round(v - .2) + ' impegni', height, calm: s.calm });
   }
+  /* Agenda as a timeline: a rail with a node per appointment and a live "now" marker. */
   agendaList() {
-    const s = this.state, agenda = this.agendaFor(s.day);
+    const s = this.state, agenda = this.agendaFor(s.day), today = s.day === 0, ROW = 66;
+    const d = new Date(s.now), nowM = d.getHours() * 60 + d.getMinutes();
+    const mins = e => { const m = /^(\d\d):(\d\d)$/.exec(e.time); return m ? +m[1] * 60 + +m[2] : null; };
+    const ts = agenda.map(mins);
+    let nextI = -1, nowY = null;
+    if (today && agenda.length) {
+      nextI = ts.findIndex(t => t == null || t > nowM); if (nextI === -1) nextI = agenda.length;
+      const c = i => i * ROW + ROW / 2;
+      if (nextI === 0) nowY = 4;
+      else if (nextI >= agenda.length || ts[nextI] == null) nowY = Math.min(agenda.length * ROW - 4, c(nextI - 1) + ROW / 2);
+      else { const a = ts[nextI - 1], b = ts[nextI]; nowY = c(nextI - 1) + Math.max(0, Math.min(1, (nowM - a) / Math.max(1, b - a))) * ROW; }
+    }
+    const RAIL = 58;
     return h('div', { key: 'list' + s.day, style: css('display:flex;flex-direction:column') },
-      h('div', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.acc};padding-bottom:10px;border-bottom:1px solid ${P.line}`) }, s.day === 0 ? 'OGGI · DOMENICA 06' : `${DOWL[s.day].toUpperCase()} ${pad2(6 + s.day)}`),
-      agenda.map((e, i) => h('div', { key: i, style: st(`display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:baseline;padding:13px 0;border-bottom:1px solid ${P.row}`, rise(i)) },
-        h('span', { style: css('font-size:11px;color:#7e8166') }, e.time),
-        h('div', { style: css('display:flex;flex-direction:column;gap:3px') }, h('span', { style: css(`font-size:13px;color:${P.ink}`) }, e.title), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, e.sub)),
-        h('span', { style: st('font-size:8.5px;letter-spacing:.16em', { color: e.vega ? P.acc : '#7e8166' }) }, e.tag))),
+      h('div', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.acc};padding-bottom:12px;border-bottom:1px solid ${P.line}`) }, h(Decode, { text: s.day === 0 ? 'OGGI · DOMENICA 06' : `${DOWL[s.day].toUpperCase()} ${pad2(6 + s.day)}` })),
+      agenda.length > 0 && h('div', { style: { position: 'relative', marginTop: 6, height: agenda.length * ROW } },
+        h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, bottom: 0, width: 1, background: `linear-gradient(rgba(${P.rgb},.05), ${P.line2} 12%, ${P.line2} 88%, rgba(${P.rgb},.05))` } }),
+        nowY != null && h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, width: 1, height: nowY, background: `rgba(${P.rgb},.55)`, boxShadow: `0 0 8px rgba(${P.rgb},.6)`, transition: 'height .8s' } }),
+        agenda.map((e, i) => {
+          const past = today && i < nextI, next = today && i === nextI;
+          return h('div', { key: i, style: st('position:absolute;left:0;right:0;display:grid;grid-template-columns:46px 24px 1fr auto;gap:0 0;align-items:center;transition:opacity .4s', Object.assign({ top: i * ROW, height: ROW, opacity: past ? .42 : 1 }, rise(i))) },
+            h('span', { style: { fontSize: 11, color: next ? P.acc : '#7e8166' } }, e.time),
+            h('span', { style: { justifySelf: 'center', marginLeft: 1, width: next ? 9 : 7, height: next ? 9 : 7, borderRadius: '50%', boxSizing: 'border-box', border: `1.5px solid ${past ? P.faint : P.acc}`, background: next ? P.acc : past ? P.faint : P.bg, boxShadow: next ? `0 0 10px ${P.acc}` : 'none', animation: next ? 'nowpulse 2s ease-in-out infinite' : 'none', position: 'relative', zIndex: 1 } }),
+            h('div', { style: css('display:flex;flex-direction:column;gap:3px;padding-left:10px;min-width:0') }, h('span', { style: st('font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: next ? P.hi : P.ink }) }, e.title), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, next && ts[i] != null ? `${e.sub} · tra ${ts[i] - nowM >= 60 ? Math.floor((ts[i] - nowM) / 60) + ' h ' : ''}${(ts[i] - nowM) % 60} min` : e.sub)),
+            h('span', { style: st('font-size:8.5px;letter-spacing:.16em', { color: e.vega ? P.acc : '#7e8166' }) }, e.tag));
+        }),
+        nowY != null && h('div', { 'aria-label': 'Adesso ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()), style: { position: 'absolute', left: 0, right: 0, top: nowY, height: 0, transition: 'top .8s', zIndex: 2, pointerEvents: 'none' } },
+          h('span', { style: { position: 'absolute', left: 0, top: -7, fontSize: 9, letterSpacing: '.08em', color: P.hi, background: P.deep, padding: '1px 3px 1px 0' } }, pad2(d.getHours()) + ':' + pad2(d.getMinutes())),
+          h('span', { style: { position: 'absolute', left: RAIL - 4, top: -4, width: 9, height: 9, borderRadius: '50%', background: P.hi, boxShadow: `0 0 12px ${P.acc}, 0 0 3px ${P.hi}` } }),
+          h('span', { style: { position: 'absolute', left: RAIL + 8, right: 0, top: 0, height: 1, background: `linear-gradient(90deg, ${P.acc}, rgba(${P.rgb},0))` } }),
+          h('span', { style: { position: 'absolute', right: 0, top: -12, fontSize: 8, letterSpacing: '.2em', color: P.acc } }, 'ADESSO'))),
       agenda.length === 0 && h('div', { style: css(`padding:40px 0;text-align:center;font-size:12px;color:${P.mute}`) }, 'Niente in programma. Blocco libero.'));
   }
+
   indexBlock(big) {
     return h('div', { style: css('display:flex;justify-content:space-between;align-items:flex-end') },
       h('div', { style: css('display:flex;flex-direction:column;gap:4px') }, h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'REVISIONE SETTIMANALE'), h('span', { style: st(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`, big ? { fontSize: 56 } : {}) }, 'SETT. 49')),
@@ -769,7 +854,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   indexStream(height) { return h(Stream, { key: 'idx', data: INDEX_HIST, hi: INDEX_HIST.length - 1, labels: INDEX_HIST.map((_, i) => 'S' + (42 + i)), fmt: v => String(v), height, calm: this.state.calm }); }
   vegaNote() {
-    return h('div', { style: css(`font-size:13px;line-height:1.65;color:${P.ink};text-wrap:pretty;padding:14px 16px;border:1px solid ${P.line2};border-radius:10px;background:rgba(207,224,106,.03)`) },
+    return h('div', { style: Object.assign(css(`position:relative;font-size:13px;line-height:1.65;color:${P.ink};text-wrap:pretty;padding:14px 16px;border:1px solid ${P.line2};border-radius:10px`), this.glass('rgba(207,224,106,.035)')) }, this.corners(P.acc),
       h('span', { style: css(`display:block;font-size:8.5px;letter-spacing:.2em;color:${P.acc};margin-bottom:6px`) }, 'VEGA'),
       'Miglior settimana di deep work da ottobre. Due punti deboli: sonno in calo di 38 minuti a notte, spese oltre l’obiettivo di €32, soprattutto ristoranti. Consiglio: schermi spenti alle 23:00, una cena fuori in meno.');
   }
@@ -805,12 +890,12 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   settingsBody() {
     const s = this.state;
-    const tog = (key, label, sub) => h('div', { key, onClick: () => this.setState(x => ({ [key]: !x[key] })), role: 'switch', 'aria-checked': !!s[key], style: css(`cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid ${P.row}`) },
+    const tog = (key, label, sub) => h('div', { key, onClick: () => { if (key === 'sound') SFX.on = true; sfx('click'); this.setState(x => ({ [key]: !x[key] })); }, role: 'switch', 'aria-checked': !!s[key], style: css(`cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid ${P.row}`) },
       h('div', { style: css('display:flex;flex-direction:column;gap:3px') }, h('span', { style: css(`font-size:12.5px;color:${P.ink}`) }, label), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, sub)),
       h('div', { style: st('width:36px;height:20px;border-radius:10px;position:relative;transition:background .2s;flex:none', { background: s[key] ? P.acc : P.line2 }) },
         h('div', { style: st(`position:absolute;top:2px;width:16px;height:16px;border-radius:8px;background:${P.bg};transition:left .2s`, { left: s[key] ? 18 : 2 }) })));
     return [
-      h('div', { key: 'core', style: css(`display:flex;align-items:center;gap:16px;padding:6px 14px 6px 0;border:1px solid ${P.line2};border-radius:12px`) },
+      h('div', { key: 'core', style: Object.assign(css(`position:relative;display:flex;align-items:center;gap:16px;padding:6px 14px 6px 0;border:1px solid ${P.line2};border-radius:12px`), this.glass()) }, this.corners(),
         h('div', { style: { width: 130, height: 130, flex: 'none' } }, h(Core, { key: 'set', size: 130, count: 650, state: s.voice ? 'listening' : 'idle', calm: s.calm })),
         h('div', { style: css('display:flex;flex-direction:column;gap:4px') },
           h('span', { style: css(`font:500 26px/1 ${BIG};color:${P.hi}`) }, PERSONA[s.persona].label.toUpperCase()),
@@ -822,13 +907,14 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
           [['auto', 'Automatica'], ['desk', 'Cruscotto'], ['phone', 'Telefono']].map(([k, l]) => h('div', { key: k, onClick: () => this.setState({ view: k, desk: isDesk(k) }), role: 'button', 'aria-pressed': s.view === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.view === k ? P.ink : 'transparent', color: s.view === k ? P.bg : P.dim }) }, l))),
         h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, s.view === 'auto' ? 'Cruscotto quando la finestra è larga, telefono quando è stretta.' : s.view === 'desk' ? 'Sempre il cruscotto con i grafici.' : 'Sempre la vista telefono con il nucleo.')),
       this.colorBlock(),
+      this.themeBlock(),
       h('div', { key: 'p', style: css('display:flex;flex-direction:column;gap:10px') },
         h('span', { style: css(LBL) }, 'PERSONALITÀ'),
         h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
           Object.entries(PERSONA).map(([k, p]) => h('div', { key: k, onClick: () => this.setState({ persona: k }), role: 'button', 'aria-pressed': s.persona === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.persona === k ? P.ink : 'transparent', color: s.persona === k ? P.bg : P.dim }) }, p.label)))),
       h('div', { key: 't', style: css('display:flex;flex-direction:column') },
         h('span', { style: css(LBL + ';padding-bottom:6px') }, 'COMPORTAMENTO'),
-        tog('voice', 'Risposte vocali', 'VEGA legge ad alta voce le risposte'), tog('briefing', 'Briefing mattutino', 'Apri la giornata con la priorità di oggi'), tog('calm', 'Movimento calmo', 'Nucleo e grafici più lenti')),
+        tog('voice', 'Risposte vocali', 'VEGA legge ad alta voce le risposte'), tog('briefing', 'Briefing mattutino', 'Apri la giornata con la priorità di oggi'), tog('calm', 'Movimento calmo', 'Nucleo e grafici più lenti'), tog('sound', 'Suoni', 'Piccoli suoni quando tocchi, salvi o cambi sezione')),
       h('div', { key: 'f', style: css('display:flex;flex-direction:column;gap:10px') },
         h('span', { style: css(LBL) }, 'FONTI'),
         h('div', { style: css('display:flex;flex-wrap:wrap;gap:6px') }, this.sourceList().map(x => h('div', { key: x.k, onClick: x.toggle, role: 'button', 'aria-pressed': x.on, style: st('cursor:pointer;padding:7px 11px;border-radius:6px;font-size:11px;transition:all .2s', { border: `1px solid ${x.on ? '#4a4d33' : P.line}`, background: x.on ? 'rgba(207,224,106,.06)' : 'transparent', color: x.on ? P.hi : '#8a8d74' }) }, x.k)))),
@@ -838,6 +924,15 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     ];
   }
 
+  themeBlock() {
+    const s = this.state, cur = s.theme || 'holo', T = [['holo', 'Olografico'], ['term', 'Terminale'], ['mini', 'Minimal']];
+    const hint = { holo: 'Vetro, bagliori, grana e angoli da interfaccia.', term: 'Verde fosforo, righe da vecchio monitor, tutto a caratteri da computer.', mini: 'Niente grana, bagliori o particelle di fondo: pulito.' };
+    return h('div', { key: 'th', style: css('display:flex;flex-direction:column;gap:10px') },
+      h('span', { style: css(LBL) }, 'TEMA'),
+      h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
+        T.map(([k, l]) => h('div', { key: k, onClick: () => { sfx('click'); this.setState(k === 'term' && cur !== 'term' ? { theme: k, hue: 125, cycle: false } : { theme: k }); }, role: 'button', 'aria-pressed': cur === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: cur === k ? P.ink : 'transparent', color: cur === k ? P.bg : P.dim }) }, l))),
+      h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, hint[cur]));
+  }
   colorBlock() {
     const s = this.state, cur = Math.round(s.cycle ? s.cyc : s.hue);
     const SW = [['Lime', BASE_HUE], ['Verde', 140], ['Ciano', 182], ['Blu', 212], ['Viola', 262], ['Magenta', 305], ['Rosso', 352], ['Ambra', 38]];
@@ -919,15 +1014,16 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     return this.phoneScroll([
       h('div', { key: 'h', style: css('display:flex;justify-content:space-between;align-items:baseline') }, h('span', { style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: 'DICEMBRE' })), h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'SETT. 49')),
       h('div', { key: 'w' }, this.weekStrip()),
-      h('div', { key: 's', style: css(`border:1px solid ${P.line2};border-radius:10px;padding:8px 0 0;background:rgba(207,224,106,.02)`) }, h('div', { style: css(LBL + ';padding:0 12px') }, 'CARICO SETTIMANA'), this.loadStream(110)),
+      this.card('s', h('div', { style: css(LBL + ';padding:0 12px') }, 'CARICO SETTIMANA'), this.loadStream(110)),
       h('div', { key: 'l' }, this.agendaList()),
     ]);
   }
   renderReview() {
     return this.phoneScroll([
       h('div', { key: 'i' }, this.indexBlock()),
-      h('div', { key: 's', style: css(`border:1px solid ${P.line2};border-radius:10px;padding:8px 0 0;background:rgba(207,224,106,.02)`) }, h('div', { style: css(LBL + ';padding:0 12px') }, 'LIFE INDEX · 8 SETTIMANE'), this.indexStream(120)),
+      this.card('s', h('div', { style: css(LBL + ';padding:0 12px') }, 'LIFE INDEX · 8 SETTIMANE'), this.indexStream(120)),
       h('div', { key: 'n' }, this.vegaNote()),
+      this.card('r', h('div', { style: css(LBL + ';padding:0 12px') }, 'AREE · QUESTA SETTIMANA VS OBIETTIVO'), h('div', { style: { padding: '6px 12px 14px' } }, h(Radar, { areas: AREAS, prev: AREAS_PREV }), this.radarKey())),
       h('div', { key: 'v' }, this.vsRows()),
       h('div', { key: 't' }, this.targetRows()),
       h('div', { key: 'b' }, this.lockBtn()),
@@ -938,8 +1034,8 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   renderPhone() {
     const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOST.']];
-    return h('div', { style: { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(90% 46% at 50% 46%,#1f220d 0%,${P.bg} 55%,${P.deep} 100%)` } },
-      h(Dust, { calm: s.calm }),
+    return h('div', { style: Object.assign({ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(90% 46% at 50% 46%,#1f220d 0%,${P.bg} 55%,${P.deep} 100%)` }, this.rootFx()) },
+      THEME !== 'mini' && h(Dust, { calm: s.calm }),
       h('div', { key: 'scr-' + s.screen, style: Object.assign({ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, this.enterFx()) },
         s.screen === 'onb' && this.renderOnb(),
         s.screen === 'home' && this.renderHome(),
@@ -948,8 +1044,12 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         s.screen === 'set' && this.renderSet()),
       this.scanEl(),
       this.introEl(),
-      s.screen !== 'onb' && h('nav', { style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 'calc(64px + env(safe-area-inset-bottom))', padding: '0 14px env(safe-area-inset-bottom)', display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', alignItems: 'center', zIndex: 4, background: `linear-gradient(transparent,${P.deep} 40%)` } },
-        nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;text-align:center;font-size:9px;letter-spacing:.2em;padding:14px 0;transition:color .2s;-webkit-tap-highlight-color:transparent', Object.assign({ color: s.screen === k ? P.hi : P.faint }, this.navFx(k))) }, l, this.state.flash === k && h('span', { style: { display: 'block', width: 4, height: 4, borderRadius: 2, margin: '5px auto 0', background: P.acc, boxShadow: `0 0 8px ${P.acc}` } })))),
+      this.fxLayer(),
+      s.screen !== 'onb' && h('nav', { style: Object.assign({ position: 'absolute', left: 0, right: 0, bottom: 0, height: 'calc(64px + env(safe-area-inset-bottom))', padding: '0 14px env(safe-area-inset-bottom)', display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', alignItems: 'stretch', zIndex: 4, borderTop: `1px solid ${THEME === 'mini' ? P.line : 'rgba(207,224,106,.08)'}`, boxSizing: 'border-box' }, this.glass('rgba(7,7,5,.6)')) },
+        nav.map(([k, l]) => { const on = s.screen === k, fl = this.state.flash === k;
+          return h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-label': l, 'aria-current': on ? 'page' : undefined, style: { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: on || fl ? (fl && !on ? P.acc : P.hi) : P.faint, transition: 'color .25s', filter: on || fl ? `drop-shadow(0 0 6px rgba(${P.rgb},.75))` : 'none', WebkitTapHighlightColor: 'transparent' } },
+            h('span', { style: { display: 'flex', animation: fl ? 'navpulse 1.3s ease-out 2' : 'none' } }, icon(k))); }),
+        h('span', { 'aria-hidden': true, style: { position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom) + 8px)', left: `calc(14px + (100% - 28px) * ${(Math.max(0, nav.findIndex(n => n[0] === s.screen)) + .5) / 4})`, width: 18, marginLeft: -9, height: 2, borderRadius: 1, background: P.acc, boxShadow: `0 0 10px ${P.acc}`, transition: 'left .4s cubic-bezier(.2,.8,.2,1)' } })),
       this.toastEl('calc(env(safe-area-inset-top) + 12px)'));
   }
   toastEl(top) {
@@ -959,8 +1059,9 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
 
   /* ───────── DESKTOP DASHBOARD ───────── */
   pane(title, right, body, style, key) {
-    return h('section', { key: key || title, style: st(`border:1px solid ${P.line2};border-radius:12px;background:rgba(207,224,106,.018);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden`, style) },
-      h('div', { style: css(`display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid ${P.row}`) },
+    return h('section', { key: key || title, style: Object.assign(st(`position:relative;border:1px solid ${P.line2};border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden`, this.glass()), style) },
+      this.corners(),
+      h('div', { style: css(`position:relative;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid ${P.row}`) }, this.ticks(),
         h('span', { style: css(LBL + ';color:' + P.dim) }, h('span', { style: { color: P.acc } }, '● '), h(Decode, { text: title })), right != null && h('span', { style: css(LBL) }, right)),
       h('div', { style: css('padding:12px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto') }, body));
   }
@@ -985,6 +1086,10 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         h('span', { style: st('font-size:9px', { color: i === 0 ? P.acc : P.mute }) }, String(v).replace('.', ',')),
         h(Grow, { vertical: true, w: `${v / 7 * 80}%`, delay: i * 70, style: { width: '100%', borderRadius: 3, background: i === 0 ? P.acc : 'rgba(207,224,106,.28)', boxShadow: i === 0 ? `0 0 14px rgba(${P.rgb},.5)` : 'none' } }),
         h('span', { style: st('font-size:9px', { color: i === 0 ? P.acc : P.mute }) }, DOW[i][0])))), { flex: 'none' });
+  }
+  radarKey() {
+    const k = (c, dash, l) => h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } }, h('span', { style: { width: 14, height: 0, borderTop: `1.5px ${dash ? 'dashed' : 'solid'} ${c}` } }), l);
+    return h('div', { style: css(`display:flex;justify-content:center;gap:16px;font-size:9.5px;letter-spacing:.06em;color:${P.mute};margin-top:6px`) }, k(P.acc, 0, 'sett. 49'), k(P.mute, 1, 'sett. 48'), k(P.faint, 1, 'obiettivo'));
   }
   areasPane() {
     return this.pane('aree', 'vs obiettivo', AREAS.map(([k, v, bad], i) => h('div', { key: k, style: css('display:grid;grid-template-columns:70px 1fr 36px;gap:10px;align-items:center;font-size:11px') },
@@ -1036,7 +1141,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     return h('div', { style: css('display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:18px;padding:18px 22px 22px;min-height:0') },
       this.pane('life index', '8 settimane', [h('div', { key: 'i' }, this.indexBlock(true)), h('div', { key: 's', style: { margin: '0 -14px' } }, this.indexStream(220)), h('div', { key: 'n' }, this.vegaNote())]),
       this.pane('vs te stesso', 'S49 · S48', this.vsRows()),
-      this.pane('obiettivi', 'sett. 50', [h('div', { key: 't' }, this.targetRows()), h('div', { key: 'a', style: { marginTop: 8 } }, this.areasPane()), h('div', { key: 'b', style: { marginTop: 'auto' } }, this.lockBtn())]));
+      this.pane('obiettivi', 'sett. 50', [h('div', { key: 't' }, this.targetRows()), h('div', { key: 'a', style: { marginTop: 8 } }, this.pane('aree', 'radar', [h(Radar, { key: 'r', areas: AREAS, prev: AREAS_PREV }), h('div', { key: 'k' }, this.radarKey())], { flex: 'none' })), h('div', { key: 'b', style: { marginTop: 'auto' } }, this.lockBtn())]));
   }
   deskSet() {
     return h('div', { style: css('display:grid;grid-template-columns:minmax(0,640px);justify-content:center;padding:18px 22px 22px;min-height:0;overflow:auto') },
@@ -1044,10 +1149,10 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   }
   renderDesk() {
     const s = this.state;
-    const bg = { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(70% 60% at 50% 40%,#1a1d0b 0%,${P.bg} 55%,${P.deep} 100%)`, color: P.ink };
-    if (s.screen === 'onb') return h('div', { style: bg }, h(Dust, { calm: s.calm }), h('div', { style: { position: 'relative', width: 440, height: '100%', margin: '0 auto' } }, this.renderOnb()));
+    const bg = { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', background: `radial-gradient(70% 60% at 50% 40%,#1a1d0b 0%,${P.bg} 55%,${P.deep} 100%)`, color: P.ink }; Object.assign(bg, this.rootFx());
+    if (s.screen === 'onb') return h('div', { style: bg }, THEME !== 'mini' && h(Dust, { calm: s.calm }), this.fxLayer(), h('div', { style: { position: 'relative', width: 440, height: '100%', margin: '0 auto' } }, this.renderOnb()));
     return h('div', { style: Object.assign({ display: 'grid', gridTemplateRows: '72px minmax(0,1fr)' }, bg) },
-      h(Dust, { calm: s.calm }),
+      THEME !== 'mini' && h(Dust, { calm: s.calm }),
       this.deskHeader(),
       h('div', { key: 'scr-' + s.screen, style: Object.assign({ display: 'grid', gridTemplateRows: 'minmax(0,1fr)', minHeight: 0 }, this.enterFx()) },
         s.screen === 'home' && this.deskHome(),
@@ -1056,11 +1161,38 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         s.screen === 'set' && this.deskSet()),
       this.scanEl(72),
       this.introEl(),
+      this.fxLayer(),
       this.toastEl(86));
   }
-  render() { setHue(this.state.cycle ? this.state.cyc : this.state.hue); return this.state.desk ? this.renderDesk() : this.renderPhone(); }
+  render() { setHue(this.state.cycle ? this.state.cyc : this.state.hue); THEME = this.state.theme || 'holo'; BIG = THEME === 'term' ? BIG_T : BIG_H; SFX.on = !!this.state.sound; return this.state.desk ? this.renderDesk() : this.renderPhone(); }
+  /* HUD look: corner brackets, glass panels, grain / scanlines, per theme. */
+  corners(c) {
+    if (THEME === 'mini') return null; const col = c || P.dim;
+    return ['tl', 'tr', 'bl', 'br'].map(k => h('span', { key: 'c' + k, 'aria-hidden': true, style: { position: 'absolute', width: 8, height: 8, pointerEvents: 'none', [k[0] === 't' ? 'top' : 'bottom']: 4, [k[1] === 'l' ? 'left' : 'right']: 4,
+      [k[0] === 't' ? 'borderTop' : 'borderBottom']: `1.5px solid ${col}`, [k[1] === 'l' ? 'borderLeft' : 'borderRight']: `1.5px solid ${col}`, opacity: .8 } }));
+  }
+  glass(base) {
+    if (THEME === 'mini') return { background: 'rgba(16,17,11,.9)' };
+    return { background: base || 'rgba(18,20,10,.5)', backdropFilter: 'blur(14px) saturate(1.25)', WebkitBackdropFilter: 'blur(14px) saturate(1.25)' };
+  }
+  card(key, ...kids) {
+    return h('div', { key, style: Object.assign({ position: 'relative', border: `1px solid ${P.line2}`, borderRadius: 10, padding: '8px 0 0' }, this.glass('rgba(207,224,106,.025)')) }, ...kids, this.corners());
+  }
+  ticks() {
+    if (THEME === 'mini') return null;
+    return h('div', { 'aria-hidden': true, style: { position: 'absolute', left: 14, right: 14, bottom: -1, height: 4, pointerEvents: 'none', backgroundImage: `repeating-linear-gradient(90deg, ${P.line2} 0 1px, transparent 1px 9px)`, opacity: .9 } });
+  }
+  fxLayer() {
+    const t = THEME; if (t === 'mini') return null;
+    return [
+      h('div', { key: 'grain', 'aria-hidden': true, style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'none', zIndex: 9, backgroundImage: GRAIN, backgroundSize: '180px 180px', opacity: t === 'term' ? .05 : .065, mixBlendMode: 'screen' } }),
+      t === 'term' && h('div', { key: 'scan', 'aria-hidden': true, style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'none', zIndex: 9, backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px)', animation: 'flicker 5s steps(1) infinite' } }),
+      t === 'term' && h('div', { key: 'vig', 'aria-hidden': true, style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'none', zIndex: 9, background: 'radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%)' } }),
+    ];
+  }
+  rootFx() { return THEME === 'term' ? { textShadow: `0 0 5px rgba(${P.rgb},.45)` } : {}; }
   /* Section change: the new screen materialises top-down behind a scan line. */
-  enterFx() { return RM || !this.navN ? {} : { animation: 'materialize .75s cubic-bezier(.2,.8,.2,1) both' }; }
+  enterFx() { return RM || !this.navN ? {} : { animation: 'materialize .75s cubic-bezier(.2,.8,.2,1) backwards' }; }
   scanEl(top) {
     if (RM || !this.navN) return null;
     return h('div', { key: 'scan' + this.navN, 'aria-hidden': true, style: { position: 'absolute', left: 0, right: 0, top: top || 0, bottom: 0, pointerEvents: 'none', zIndex: 6, overflow: 'hidden' } },
