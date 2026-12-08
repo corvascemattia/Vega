@@ -70,8 +70,8 @@ const TOP = 'calc(env(safe-area-inset-top) + 8px)';
 const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 
 /* Saved between visits (this device only). */
-const SAVE_KEY = 'vega-v2';
-const SAVED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'onboarded', 'view', 'hue', 'cycle', 'theme', 'sound'];
+const SAVE_KEY = 'vega-v3';
+const SAVED = ['items', 'habits', 'checks', 'profile', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -81,10 +81,6 @@ const BIG_H = "'Big Shoulders Display', sans-serif", BIG_T = "'IBM Plex Mono', m
 let BIG = BIG_H, THEME = 'holo';
 const pad2 = n => String(n).padStart(2, '0');
 const clock = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-const WEEK_H = [6.5, 4.1, 5.2, 3.4, 6.0, 2.2, 1.0];
-const INDEX_HIST = [61, 66, 64, 70, 69, 72, 74, 78];
-const AREAS_PREV = [74, 70, 52, 88, 26];
-const AREAS = [['Lavoro', 82, 0], ['Salute', 64, 0], ['Sonno', 41, 1], ['Spese', 100, 1], ['Crescita', 30, 0]];
 
 /* ───────── Cloud: one private account, phone and PC linked live (Firebase) ───────── */
 const FB_CONFIG = {
@@ -98,7 +94,7 @@ const FB_CONFIG = {
 };
 const FB = (() => { try { if (!window.firebase) return null; const app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(FB_CONFIG); return { auth: firebase.auth(), db: firebase.database(), TS: firebase.database.ServerValue.TIMESTAMP }; } catch (e) { console.warn('cloud', e); return null; } })();
 /* What both devices share; view mode and onboarding stay per device. */
-const SHARED = ['items', 'sources', 'tgt', 'persona', 'voice', 'calm', 'briefing', 'locked', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SHARED = ['items', 'habits', 'checks', 'profile', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const DEV_OLD = (() => { try { let d = localStorage.getItem('vega-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('vega-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
 const SES = Math.random().toString(36).slice(2, 8);
 /* One id per open window: the browser tab and the installed app on the same PC are two separate ends of the link. */
@@ -527,58 +523,155 @@ class Grow extends React.Component {
 
 const DOW = ['DOM', 'LUN', 'MAR', 'MER', 'GIO', 'VEN', 'SAB'];
 const DOWL = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-const EVENTS = {
-  0: [['10:30', 'Brunch con Maya', 'Café Lune', 'PERS'], ['14:00', 'Deck per la review', 'Scadenza', 'LAVORO'], ['18:30', 'Yoga', 'Studio 4', 'SALUTE']],
-  1: [['09:30', 'Standup del team', 'Zoom', 'LAVORO'], ['14:00', 'Design review', 'Sala B', 'LAVORO']],
-  2: [['07:00', 'Corsa 5 km', 'Spostata da domenica da VEGA', 'SALUTE']],
-  3: [['19:00', 'Cena dalla mamma', 'Via Roma', 'PERS']],
-  4: [['11:00', '1:1 con Priya', 'Zoom', 'LAVORO'], ['17:30', 'Dentista', 'Dott. Lin', 'SALUTE']],
-  5: [], 6: [['09:00', 'Mercato', 'Piazza', 'CASA']],
-};
-const DEST = { Evento: 'aggiunto all’agenda', Attività: 'aggiunto a oggi', Spesa: 'registrato in finanze', Nota: 'salvato nelle note', Abitudine: 'aggiunto alle abitudini' };
-const PHRASES = ['Palestra giovedì alle 7', 'Com’è andata la settimana?', 'Pranzo con Luca 18 euro', 'Leggere 20 minuti ogni sera', 'Chiamare il commercialista domani alle 10'];
-const REPLY = [
-  [/sonno|dormit|stanc/i, 'Media 6:40 questa settimana, 38 minuti sotto la tua base. Le notti migliori arrivano con schermi spenti prima delle 23:00.'],
-  [/spes|soldi|budget|speso/i, '€312 contro un obiettivo di €280. Ristoranti: €96, erano €54 la settimana scorsa.'],
-  [/settimana|review|andat/i, 'Indice 78, +4. Deep work 4,2 ore, +35%. Due punti deboli: sonno e spese.'],
-  [/oggi|priorit|prossim|dopo/i, 'Il deck per la review, entro le 14:00. Blocco libero dalle 10:00. Unico conflitto: brunch alle 10:30.'],
-];
+const DOW7 = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+const MON = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+
+/* ───────── Real dates (weeks start on Monday) ───────── */
+const dkey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const fromKey = k => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const todayKey = () => dkey(new Date());
+const weekStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+const isoWeek = d => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), wd = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - wd); const y0 = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return Math.ceil(((x - y0) / 864e5 + 1) / 7); };
+const shortDay = k => { const d = fromKey(k); return `${DOW[d.getDay()].toLowerCase()} ${d.getDate()} ${MON[d.getMonth()].slice(0, 3)}`; };
+const relDay = k => { if (!k) return ''; const t = today0(); if (k === dkey(t)) return 'oggi'; if (k === dkey(addDays(t, 1))) return 'domani'; if (k === dkey(addDays(t, -1))) return 'ieri'; return shortDay(k); };
+const longDay = k => { const d = fromKey(k); return `${DOWL[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
+const weekLabel = ws => { const we = addDays(ws, 6); return ws.getMonth() === we.getMonth() ? `${ws.getDate()}–${we.getDate()} ${MON[we.getMonth()].slice(0, 3)}` : `${ws.getDate()} ${MON[ws.getMonth()].slice(0, 3)} – ${we.getDate()} ${MON[we.getMonth()].slice(0, 3)}`; };
+const fmtN = (v, d = 1) => (Math.round((+v || 0) * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', ',');
+const euro = v => '€' + fmtN(v, 2).replace(/,(\d)$/, ',$10');
+const hrs = v => fmtN(v) + 'h';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const cap1 = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+const timeMin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+
+const DEST = { Evento: 'aggiunto all’agenda', Attività: 'aggiunto alle attività', Spesa: 'registrato nelle spese', Nota: 'salvato nelle note', Abitudine: 'aggiunto alle abitudini', Misura: 'registrato' };
+const PHRASES = ['Palestra domani alle 18', 'Pranzo 12 euro', 'Ho dormito 7 ore', 'Quanto ho speso questa settimana?', 'Chiamare il dentista venerdì'];
 const PERSONA = {
   analyst: { label: 'Analista', hint: 'Prima i dati. Niente drammi, niente applausi.', wrap: t => t },
-  coach: { label: 'Coach', hint: 'Diretto. Spinge quando cali.', wrap: t => t + ' Chiudi il divario.' },
+  coach: { label: 'Coach', hint: 'Diretto. Spinge quando cali.', wrap: t => t + ' Avanti così.' },
   butler: { label: 'Maggiordomo', hint: 'Cortese, asciutto, un filo ironico.', wrap: t => 'Se posso permettermi: ' + t.charAt(0).toLowerCase() + t.slice(1) },
 };
+const METRIC = {
+  deep: { label: 'Lavoro concentrato', short: 'DEEP WORK', unit: 'ore', fmt: hrs, ph: 'ore, es. 2,5' },
+  sleep: { label: 'Sonno', short: 'SONNO', unit: 'ore a notte', fmt: hrs, ph: 'ore, es. 7,5' },
+  workout: { label: 'Allenamenti', short: 'ALLENAMENTI', unit: 'sessioni', fmt: v => String(Math.round(v)), ph: 'minuti, es. 45' },
+  spend: { label: 'Spese', short: 'SPESE', unit: '€', fmt: euro, ph: '€' },
+};
+const CATS = ['Cibo', 'Trasporti', 'Casa', 'Svago', 'Salute', 'Shopping', 'Altro'];
+const catOf = l => /pranz|cena|colazion|ristor|bar\b|caff|pizz|aperitiv|supermerc|spesa|sushi|panin|gelat|cibo/.test(l) ? 'Cibo'
+  : /benzin|carburant|treno|taxi|uber|metro|bus|autobus|parchegg|biglietto|volo|aereo|autostrad/.test(l) ? 'Trasporti'
+  : /bollett|affitto|luce|gas\b|internet|condomin|casa/.test(l) ? 'Casa'
+  : /cinema|concert|netflix|spotify|abbonament|gioc|libr|teatro|serata|discotec/.test(l) ? 'Svago'
+  : /farmac|medic|dentist|visita|palestra|sport/.test(l) ? 'Salute'
+  : /vestit|scarp|amazon|regal|negozio|shopping|maglia|giacca/.test(l) ? 'Shopping' : 'Altro';
+const areaOf = l => /legger|medit|studi|corso|impar|libro/.test(l) ? 'Crescita'
+  : /palestra|corsa|dentista|medico|yoga|dormi|visita|allenament|nuoto|farmac/.test(l) ? 'Salute'
+  : /riunion|call|client|deck|lavoro|report|commercialist|ufficio|progett|email|mail|presentazion|meeting/.test(l) ? 'Lavoro'
+  : /casa|bolletta|affitto|pulizi|lavatrice|spesa/.test(l) ? 'Casa' : 'Personale';
+const HABIT_SUGGEST = ['Leggere 20 minuti', 'Meditare', 'Bere 2 litri d’acqua', 'Camminare 30 minuti', 'Niente social la sera', 'Scrivere il diario', 'Stretching'];
 
-/* Local natural-language parser (used when no AI backend is available). */
-function parse(t) {
-  const l = t.toLowerCase();
-  const money = l.match(/€\s?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s?(?:€|euro)/);
-  let dayIdx = null, dayLabel = '';
-  if (l.includes('domani')) { dayIdx = 1; dayLabel = 'lun 7 dic'; }
-  else if (l.includes('oggi')) { dayIdx = 0; dayLabel = 'oggi'; }
-  else DOWL.forEach((d, i) => { if (l.includes(d)) { dayIdx = i === 0 ? null : i; dayLabel = `${DOW[i].toLowerCase()} ${i === 0 ? 13 : 6 + i} dic`; } });
-  const tm = l.match(/alle (\d{1,2})(?:[:.](\d{2}))?/);
-  let tipo = 'Attività';
-  if (money) tipo = 'Spesa';
-  else if (/ogni (giorno|sera|mattina|settimana)|tutti i giorni/.test(l)) tipo = 'Abitudine';
-  else if (/^idea|nota|ricorda che/.test(l)) tipo = 'Nota';
-  else if (dayLabel || tm) tipo = /chiama|scriv|invia|pag/.test(l) ? 'Attività' : 'Evento';
-  let area = 'Personale';
-  if (money) area = 'Finanze';
-  else if (/legger|medit/.test(l)) area = 'Crescita';
-  else if (/palestra|corsa|dentista|medico|yoga|dormi/.test(l)) area = 'Salute';
-  else if (/riunione|call|cliente|deck|lavoro|report|commercialista/.test(l)) area = 'Lavoro';
-  else if (/casa|bolletta|affitto/.test(l)) area = 'Casa';
-  const time = tm ? `${tm[1].padStart(2, '0')}:${tm[2] || '00'}` : '';
-  const quando = tipo === 'Abitudine' ? (l.includes('sera') ? 'ogni sera' : 'ogni giorno') : [dayLabel || 'oggi', time].filter(Boolean).join(' · ');
-  const fields = [['TIPO', tipo.toUpperCase()], ['QUANDO', quando], ['AREA', area.toLowerCase()]];
-  if (money) fields.push(['IMPORTO', '€' + (money[1] || money[2])]);
-  const title = t.replace(/\s?(€\s?\d+([.,]\d+)?|\d+([.,]\d+)?\s?(€|euro))/i, '').trim();
-  return { tipo, fields, title: title.charAt(0).toUpperCase() + title.slice(1), dayIdx: dayLabel ? (dayIdx ?? null) : 0, time, area };
+/* ───────── Reading what you say or type ───────── */
+function parseDate(l) {
+  const now = today0();
+  const rel = [[/\bdopodomani\b/, 2], [/\bdomani\b/, 1], [/\bieri\b/, -1], [/\b(oggi|stasera|stamattina|stanotte|questa sera|questa mattina|stamani)\b/, 0]];
+  for (const [re, n] of rel) { const m = l.match(re); if (m) return { k: dkey(addDays(now, n)), m: m[0] }; }
+  let m = l.match(/\b(\d{1,2})\s*[\/-]\s*(\d{1,2})(?:\s*[\/-]\s*(\d{2,4}))?\b/);
+  if (m && +m[2] >= 1 && +m[2] <= 12) { let y = m[3] ? +m[3] : now.getFullYear(); if (y < 100) y += 2000; const d = new Date(y, +m[2] - 1, +m[1]); if (!m[3] && d < now) d.setFullYear(y + 1); return { k: dkey(d), m: m[0] }; }
+  m = l.match(new RegExp('\\b(\\d{1,2})\\s+(' + MON.join('|') + ')\\b'));
+  if (m) { const d = new Date(now.getFullYear(), MON.indexOf(m[2]), +m[1]); if (d < now) d.setFullYear(d.getFullYear() + 1); return { k: dkey(d), m: m[0] }; }
+  m = l.match(/\b(?:il|per il|entro il)\s+(\d{1,2})(?![\d:.,]|\s*(?:€|euro|ore|h\b|min|minuti))/);
+  if (m) { const d = new Date(now.getFullYear(), now.getMonth(), +m[1]); if (d < now) d.setMonth(d.getMonth() + 1); return { k: dkey(d), m: m[0] }; }
+  const names = [['domenica', 0], ['luned[iì]', 1], ['marted[iì]', 2], ['mercoled[iì]', 3], ['gioved[iì]', 4], ['venerd[iì]', 5], ['sabato', 6]];
+  for (const [n, i] of names) { m = l.match(new RegExp('(?:^|\\s)((?:questo |questa |prossimo |prossima )?' + n + '(?:\\s+prossim[oa])?)(?=\\s|$|[,.;!?])')); if (m) return { k: dkey(addDays(now, ((i - now.getDay() + 7) % 7) || 7)), m: m[1] }; }
+  return null;
 }
-const isQuestion = t => /\?\s*$/.test(t) || /^(come|com’|com'|cosa|quanto|quanti|qual|quando|perché|dimmi|mostra)/i.test(t.trim());
-const STAT = { idle: 'DOM 06 DIC · IN ASCOLTO', input: 'IN ATTESA', listen: 'TI ASCOLTO', think: 'ELABORO', confirm: 'CONFERMA', speak: 'VEGA PARLA' };
+function parseTime(l) {
+  let m = l.match(/\b(?:alle|ore|per le|dalle|verso le)\s+(\d{1,2})(?:[:.](\d{2}))?(\s+e\s+mezza|\s+e\s+un quarto)?\b/);
+  if (m && +m[1] < 24) return { t: `${pad2(+m[1])}:${m[2] || (m[3] ? (/mezza/.test(m[3]) ? '30' : '15') : '00')}`, m: m[0] };
+  m = l.match(/\b(\d{1,2})[:.](\d{2})\b/);
+  if (m && +m[1] < 24 && +m[2] < 60) return { t: `${pad2(+m[1])}:${m[2]}`, m: m[0] };
+  return null;
+}
+function parse(t, baseKey) {
+  const raw = t.trim(), l = raw.toLowerCase();
+  const date = parseDate(l), time = parseTime(l);
+  const money = l.match(/€\s?(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s?(?:€|euro|eur)\b/);
+  const hm = l.match(/(\d+(?:[.,]\d+)?)\s*(?:ore|ora|h)\b/), mm = l.match(/(\d+)\s*(?:minuti|min)\b/);
+  const dur = hm ? num(hm[1]) : mm ? +mm[1] / 60 : null;
+  const habit = l.match(/\b(ogni (?:giorno|sera|mattina|notte|dì)|tutti i giorni|tutte le (?:sere|mattine))\b/);
+  let tipo = 'Attività', metric = null, value = null;
+  const past = /\b(fatt[oa]|ho |mi sono|completat[oa]|finit[oa]|sono andat[oa])/.test(l);
+  if (habit) tipo = 'Abitudine';
+  else if (money) tipo = 'Spesa';
+  else if (/\b(dormit[oa]|sonno|dormire)\b/.test(l) && dur) { tipo = 'Misura'; metric = 'sleep'; value = dur; }
+  else if (/(deep work|lavoro concentrat|concentrat|studiat|studio\b|lavorat|focus)/.test(l) && dur && !time) { tipo = 'Misura'; metric = 'deep'; value = dur; }
+  else if (/(allenament|allenat|palestra|corsa|corso|corr|yoga|nuot|workout|sport|camminat|bici|pesi)/.test(l) && (past || (dur && !time)) && !(date && date.k > todayKey())) { tipo = 'Misura'; metric = 'workout'; value = Math.round((dur || .75) * 60); }
+  else if (/^(idea|nota|appunto|ricorda(?:mi)? che|pensiero)\b/.test(l)) tipo = 'Nota';
+  else if (time) tipo = 'Evento';
+  let title = raw;
+  const strip = s => { if (s) title = title.replace(new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' '); };
+  if (date) strip(date.m); if (time) strip(time.m); if (habit) strip(habit[0]);
+  if (money) strip(money[0]);
+  if (tipo === 'Nota') title = title.replace(/^(idea|nota|appunto|ricorda(?:mi)? che|pensiero)\s*[:,-]?\s*/i, '');
+  title = title.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '').replace(/\s+(il|per|di|a|e)$/i, '');
+  title = cap1(title) || (tipo === 'Spesa' ? 'Spesa' : 'Senza titolo');
+  const dk = date ? date.k : (baseKey || todayKey());
+  const it = { tipo, title, date: tipo === 'Abitudine' || tipo === 'Nota' ? (tipo === 'Nota' ? todayKey() : null) : dk, time: time && tipo === 'Evento' ? time.t : '', area: areaOf(l) };
+  if (tipo === 'Spesa') { it.amount = num(money[1] || money[2]); it.cat = catOf(l); it.area = 'Finanze'; }
+  if (tipo === 'Misura') { it.metric = metric; it.value = value; it.title = METRIC[metric].label; }
+  if (tipo === 'Attività') it.done = false;
+  it.fields = fieldsOf(it);
+  return it;
+}
+const num = s => parseFloat(String(s).replace(',', '.')) || 0;
+function fieldsOf(it) {
+  const q = [relDay(it.date), it.time].filter(Boolean).join(' · ');
+  if (it.tipo === 'Spesa') return [['TIPO', 'SPESA'], ['IMPORTO', euro(it.amount)], ['CATEGORIA', it.cat], ['QUANDO', q]];
+  if (it.tipo === 'Misura') return [['TIPO', METRIC[it.metric].short], ['VALORE', it.metric === 'workout' ? it.value + ' min' : hrs(it.value)], ['QUANDO', q]];
+  if (it.tipo === 'Abitudine') return [['TIPO', 'ABITUDINE'], ['QUANDO', 'ogni giorno']];
+  if (it.tipo === 'Nota') return [['TIPO', 'NOTA']];
+  return [['TIPO', it.tipo.toUpperCase()], ['QUANDO', q], ['AREA', it.area]];
+}
+const isQuestion = t => /\?\s*$/.test(t) || /^(come|com’|com'|cosa|quanto|quanti|quante|qual|quando|perché|dimmi|mostra|ho\s+(speso|dormito)\s+quanto)/i.test(t.trim());
+
+/* ───────── Statistics, computed from what you record ───────── */
+function weekStats(st, ws) {
+  const prof = st.profile || {}, items = arr(st.items), habits = arr(st.habits), checks = st.checks || {};
+  const days = Array.from({ length: 7 }, (_, i) => dkey(addDays(ws, i))), tk = todayKey(), since = prof.since || '0000';
+  const live = days.map(k => k <= tk && k >= since), elapsed = live.filter(Boolean).length, before = days[6] < since;
+  const on = (k, f) => items.filter(it => it.date === k && f(it));
+  const tot = a => a.reduce((x, y) => x + (y || 0), 0);
+  const deep = days.map(k => tot(on(k, it => it.tipo === 'Misura' && it.metric === 'deep').map(it => +it.value)));
+  const sleepD = days.map(k => { const l = on(k, it => it.tipo === 'Misura' && it.metric === 'sleep'); return l.length ? tot(l.map(it => +it.value)) / l.length : null; });
+  const work = days.map(k => on(k, it => it.tipo === 'Misura' && it.metric === 'workout').length);
+  const workMin = days.map(k => tot(on(k, it => it.tipo === 'Misura' && it.metric === 'workout').map(it => +it.value)));
+  const spend = days.map(k => tot(on(k, it => it.tipo === 'Spesa').map(it => +it.amount)));
+  const hab = days.map(k => habits.filter(hb => checks[k] && checks[k][hb.id]).length);
+  const tasks = items.filter(it => it.tipo === 'Attività' && days.includes(it.date));
+  const sl = sleepD.filter(v => v != null), sleepAvg = sl.length ? tot(sl) / sl.length : null;
+  const pr = elapsed / 7, T = { deep: +prof.deep || 0, sleep: +prof.sleep || 0, workout: +prof.workouts || 0, spend: +prof.budget || 0 };
+  const cl = v => Math.max(0, Math.min(100, Math.round(v)));
+  const S = { deep: tot(deep), work: tot(work), spend: tot(spend) };
+  const sc = {
+    deep: T.deep && elapsed ? cl(S.deep / (T.deep * pr) * 100) : null,
+    sleep: sleepAvg != null && T.sleep ? cl(sleepAvg / T.sleep * 100) : null,
+    workout: T.workout && elapsed ? cl(S.work / (T.workout * pr) * 100) : null,
+    spend: S.spend && T.spend ? cl(S.spend <= T.spend * pr ? 100 : 100 - (S.spend - T.spend * pr) / (T.spend * pr) * 100) : null,
+    habits: habits.length && elapsed ? cl(tot(hab.filter((_, i) => live[i])) / (habits.length * elapsed) * 100) : null,
+  };
+  if (before && !items.some(it => days.includes(it.date))) Object.keys(sc).forEach(k => { sc[k] = null; });
+  const vals = Object.values(sc).filter(v => v != null);
+  return { ws, days, elapsed, before, live, deep, sleepD, sleepAvg, work, workMin, spend, hab, tasks, T, sc, S, index: vals.length ? Math.round(tot(vals) / vals.length) : null };
+}
+const AREA_KEYS = [['deep', 'Lavoro'], ['sleep', 'Sonno'], ['workout', 'Allenamento'], ['spend', 'Spese'], ['habits', 'Abitudini']];
+const streakOf = (st, hid) => { const c = st.checks || {}; let d = today0(), n = 0; if (!(c[dkey(d)] && c[dkey(d)][hid])) d = addDays(d, -1); while (c[dkey(d)] && c[dkey(d)][hid]) { n++; d = addDays(d, -1); } return n; };
+const STAT_PH = { input: 'IN ATTESA', listen: 'TI ASCOLTO', think: 'ELABORO', confirm: 'CONFERMA', speak: 'VEGA PARLA' };
+const statLabel = ph => STAT_PH[ph] || (() => { const d = new Date(); return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()].slice(0, 3).toUpperCase()} · IN ASCOLTO`; })();
 const CORE_ST = { idle: 'idle', input: 'listening', listen: 'voice', think: 'working', confirm: 'speaking', speak: 'speaking' };
+const TGT = [['deep', 'Lavoro concentrato', 'ore a settimana', 1, 0, 80, v => fmtN(v) + 'h'], ['sleep', 'Sonno', 'ore a notte', .5, 4, 11, v => fmtN(v) + 'h'], ['workouts', 'Allenamenti', 'sessioni a settimana', 1, 0, 14, v => String(v)], ['budget', 'Budget spese', 'euro a settimana', 10, 0, 5000, v => '€' + v]];
+const SU0 = () => ({ name: '', deep: 15, sleep: 7.5, workouts: 3, budget: 200, habits: [], custom: '' });
+const AREA_OPEN = (k, w, back) => k === 'habits' ? { t: 'habits', w, back } : { t: 'metric', k: k === 'workouts' ? 'workout' : k, w, back };
 
 /* ───────────────────────── App ───────────────────────── */
 const LBL = 'font-size:8.5px;letter-spacing:.18em;text-transform:uppercase;color:' + P.mute;
@@ -589,29 +682,31 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      sources: { Agenda: true, Salute: true, Banca: false, Note: true, Abitudini: false },
-      tgt: { deep: 5, steps: 60, budget: 280 }, day: 0, items: [],
-      persona: 'analyst', voice: true, calm: false, briefing: true, locked: false, toast: '', toastOn: false,
-      onboarded: false, now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
+      items: [], habits: [], checks: {}, profile: null, sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
+      now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
+    try { localStorage.removeItem('vega-v2'); } catch (e) {}
     const saved = load();
-    SAVED.forEach(k => { if (saved[k] !== undefined) this.state[k] = saved[k]; });
+    SAVED.forEach(k => { if (saved[k] !== undefined && saved[k] !== null) this.state[k] = saved[k]; });
+    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
     this.setState({ desk: isDesk(this.state.view) });
-    if (this.state.onboarded) this.enterHome();
     this.tick = setInterval(() => { this.setState({ now: Date.now() }); this.checkBeat(); }, 1000);
-    if (this.state.onboarded && !RM) { this.setState({ introOn: true }); this.later(() => this.setState({ introOn: false }), 2600); }
+    if (this.state.profile && !RM) { this.setState({ introOn: true }); this.later(() => this.setState({ introOn: false }), 2600); }
     if (!(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function')) startTilt();
     this.beatDone = {};
     this.cloudBoot();
     this.onResize = () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.setState({ desk: isDesk(this.state.view), vw: window.innerWidth, vh: window.innerHeight }), 150); };
     window.addEventListener('resize', this.onResize); window.addEventListener('orientationchange', this.onResize); window.addEventListener('pageshow', this.onResize);
+    this.onKey = e => { if (e.key === 'Escape' && this.state.detail && !/INPUT|TEXTAREA/.test((e.target || {}).tagName || '')) this.openDetail(null); };
+    window.addEventListener('keydown', this.onKey);
     this.later(this.onResize, 300); this.later(this.onResize, 1200);
     this.syncCycle();
   }
-  /* ───── Cloud sync ───── */
+  /* true once we know whether a profile exists (after the first cloud read, or straight away offline) */
   cloudBoot() {
     if (!FB) return;
     this.authT = setTimeout(() => this.setState({ authReady: true }), 5000);
@@ -624,7 +719,9 @@ class App extends React.Component {
   }
   cloudStart(uid) {
     const root = FB.db.ref('users/' + uid); this.root = root; this.firstSnap = true; this.lastSync = null; this.liveBase = null; this.liveSeen = {};
-    const stRef = root.child('state'), liveRef = root.child('live'), presRef = root.child('presence'), me = presRef.child(DEV), con = FB.db.ref('.info/connected');
+    this.setState({ synced: false }); clearTimeout(this.syncT); this.syncT = setTimeout(() => this.setState({ synced: true }), 6000);
+    root.child('state').remove().catch(() => {}); /* old demo data (v12 and before) */
+    const stRef = root.child('v3'), liveRef = root.child('live'), presRef = root.child('presence'), me = presRef.child(DEV), con = FB.db.ref('.info/connected');
     stRef.on('value', snap => this.onRemoteState(snap.val()));
     liveRef.on('value', snap => this.onLive(snap.val() || {}));
     presRef.on('value', snap => { const v = snap.val() || {}, now = Date.now(); this.setState({ others: Object.keys(v).filter(k => k !== DEV && v[k] && (!v[k].t || now - v[k].t < 180000)).map(k => Object.assign({ id: k }, v[k])) }); });
@@ -637,16 +734,17 @@ class App extends React.Component {
   onRemoteState(v) {
     const loc = this.sharedOf(this.state);
     if (this.firstSnap) {
-      this.firstSnap = false;
-      if (!v) { this.lastSync = null; this.cloudPush(true); return; }
-      const rItems = arr(v.items), seen = new Set(rItems.map(itemKey)), extra = arr(loc.items).filter(it => !seen.has(itemKey(it)));
-      const next = Object.assign({}, loc); SHARED.forEach(k => { if (v[k] !== undefined) next[k] = v[k]; }); next.items = [...extra, ...rItems];
-      this.lastSync = extra.length ? null : JSON.stringify(next);
-      this.setState(next); if (extra.length) this.cloudPush(true);
+      this.firstSnap = false; clearTimeout(this.syncT);
+      if (!v) { this.lastSync = null; this.setState({ synced: true }, () => this.cloudPush(true)); return; }
+      const next = this.fromRemote(v), seen = new Set(next.items.map(itemKey)), extra = arr(loc.items).filter(it => !seen.has(itemKey(it)));
+      next.items = [...extra, ...next.items]; let dirty = extra.length > 0;
+      if (!next.profile && loc.profile) { next.profile = loc.profile; next.habits = arr(loc.habits); next.checks = loc.checks || {}; dirty = true; }
+      this.lastSync = dirty ? null : JSON.stringify(next);
+      this.setState(Object.assign(next, { synced: true }), () => { if (dirty) this.cloudPush(true); });
       return;
     }
     if (!v || v._by === DEV) return;
-    const next = {}; SHARED.forEach(k => { next[k] = k === 'items' ? arr(v.items) : v[k] !== undefined ? v[k] : this.state[k]; });
+    const next = this.fromRemote(v);
     this.lastSync = JSON.stringify(next); this.setState(next);
   }
   cloudPush(now) {
@@ -656,7 +754,7 @@ class App extends React.Component {
     clearTimeout(this.pushT);
     this.pushT = setTimeout(() => {
       if (!this.root) return; const c = this.sharedOf(this.state), j = JSON.stringify(c); this.lastSync = j;
-      this.root.child('state').set(Object.assign(JSON.parse(j), { _by: DEV, _t: FB.TS })).catch(e => console.warn('sync', e));
+      this.root.child('v3').set(Object.assign(JSON.parse(j), { _by: DEV, _t: FB.TS })).catch(e => console.warn('sync', e));
     }, now ? 0 : 350);
   }
   presence(force) {
@@ -670,7 +768,7 @@ class App extends React.Component {
     if (!this.liveBase) { this.liveBase = true; Object.keys(v).forEach(k => { this.liveSeen[k] = v[k] && v[k].n; if (k === 'core' && v[k]) this.coreLast = { ses: v[k].ses, tap: v[k].d.tap, acc: v[k].d.acc }; }); return; }
     Object.keys(v).forEach(k => {
       const e = v[k]; if (!e || e.n === this.liveSeen[k]) return; this.liveSeen[k] = e.n; if (e.from === DEV) return;
-      const who = e.kind === 'desk' ? 'Dal PC' : 'Dal telefono', d = e.d || {};
+      const who = e.kind === 'desk' ? 'Dal PC' : 'Dal telefono', d = e.d || {}, ok = this.state.screen !== 'onb' && !!this.state.profile;
       if (k === 'save') {
         this.setState(x => ({ absorb: d.title, absN: (x.absN || 0) + 1 }));
         this.later(() => { sfx('save'); this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }, 560);
@@ -681,14 +779,15 @@ class App extends React.Component {
         if (d.tap !== last.tap) REMOTE.tapN++;
         const dd = (d.acc || 0) - (last.acc || 0); if (Math.abs(dd) < 60) REMOTE.spinAcc += dd;
         this.coreLast = { ses: e.ses, tap: d.tap, acc: d.acc };
-      } else if (k === 'go' && d.screen && this.state.mirror && this.state.onboarded && this.state.screen !== 'onb') { this.go(d.screen, true); this.setState({ linkFx: Date.now() }); }
-      else if (k === 'day' && this.state.mirror && typeof d.day === 'number') { this.pickDay(d.day, true); if (this.state.screen !== 'cal') this.go('cal', true); }
+      } else if (k === 'go' && d.screen && this.state.mirror && ok) { this.go(d.screen, true); this.setState({ linkFx: Date.now() }); }
+      else if (k === 'day' && this.state.mirror && ok && d.k) { this.pickDay(d.k, true); if (this.state.screen !== 'cal') this.go('cal', true); }
+      else if (k === 'detail' && ok && (d.to ? d.to === DEV : this.state.mirror)) { this.onDetailLive(d.d || null); if (d.to) this.flashToast(who + ' · ' + (d.d ? 'pannello aperto' : 'pannello chiuso')); }
       else if (k === 'ph') { clearTimeout(this.rphT); this.setState({ rph: d.ph && d.ph !== 'idle' ? d.ph : null, rtext: d.text || '' }); if (d.ph && d.ph !== 'idle') this.rphT = setTimeout(() => this.setState({ rph: null }), 15000); else this.setState({ rUntil: Date.now() + 6000 }); }
-      else if (k === 'nav' && d.to === DEV && d.screen) { this.go(d.screen); this.flashToast(who + ' · ' + ({ home: 'Nucleo', cal: 'Agenda', review: 'Review', set: 'Impostazioni' })[d.screen]); }
+      else if (k === 'nav' && d.to === DEV && d.screen && ok) { this.go(d.screen); this.flashToast(who + ' · ' + ({ home: 'Nucleo', cal: 'Agenda', review: 'Review', set: 'Impostazioni' })[d.screen]); }
       else if (k === 'ping' && d.to === DEV) { sfx('beat'); try { navigator.vibrate && navigator.vibrate([30, 80, 30]); } catch (x) {} this.flashToast(who + ' · ciao'); this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }
     });
   }
-  /* The other device's core listens, thinks and speaks together with this one. */
+  /* Next appointment today: a beat leaves the core with a heads-up (once soon after opening, and 15 min before each one). */
   phLink() {
     if (!this.root || !this.state.others.length) return;
     const s = this.state, ph = ['listen', 'think', 'speak', 'confirm'].includes(s.ph) ? s.ph : 'idle', text = ph === 'idle' ? '' : ph === 'confirm' ? (s.parsed ? s.parsed.title : '') : this.line();
@@ -734,14 +833,14 @@ class App extends React.Component {
   }
   /* Next appointment: a beat leaves the core with a heads-up (once soon after opening, and 15 min before each one). */
   checkBeat() {
-    const s = this.state; if (!this.beatDone || s.screen !== 'home' || s.ph !== 'idle' || !s.onboarded || s.absorb) return;
+    const s = this.state; if (!this.beatDone || s.screen !== 'home' || s.ph !== 'idle' || !s.profile || s.absorb || s.detail) return;
     const d = new Date(), mins = d.getHours() * 60 + d.getMinutes();
-    const nx = (EVENTS[0] || []).map(e => { const [a, b] = e[0].split(':').map(Number); return { m: a * 60 + b, e }; }).filter(v => v.m > mins).sort((a, b) => a.m - b.m)[0];
+    const nx = this.eventsOn(todayKey()).map(e => ({ m: timeMin(e.time), e })).filter(v => v.m != null && v.m > mins).sort((a, b) => a.m - b.m)[0];
     if (!nx) return;
-    const left = nx.m - mins, first = !this.beatIntro && this.homeAt && Date.now() - this.homeAt > 7000, soon = left <= 15 && !this.beatDone[nx.e[1]];
+    const left = nx.m - mins, first = !this.beatIntro && this.homeAt && Date.now() - this.homeAt > 7000, soon = left <= 15 && !this.beatDone[nx.e.id];
     if (!first && !soon) return;
-    this.beatIntro = true; sfx('beat'); if (soon) { this.beatDone[nx.e[1]] = true; navigator.vibrate && navigator.vibrate([20, 60, 20]); }
-    this.setState(x => ({ beat: { n: (x.beat ? x.beat.n : 0) + 1, title: nx.e[1], at: nx.e[0], left }, beatOn: true }));
+    this.beatIntro = true; sfx('beat'); if (soon) { this.beatDone[nx.e.id] = true; navigator.vibrate && navigator.vibrate([20, 60, 20]); }
+    this.setState(x => ({ beat: { n: (x.beat ? x.beat.n : 0) + 1, title: nx.e.title, at: nx.e.time, left }, beatOn: true }));
     clearTimeout(this.bt); this.bt = setTimeout(() => this.setState({ beatOn: false }), 6500);
   }
   beatEls(beamTop, beamH, chipStyle) {
@@ -760,32 +859,42 @@ class App extends React.Component {
   }
   componentDidUpdate() {
     this.syncCycle();
-    if (this.state.ph !== 'listen' && this.mic) this.stopMic();
+    const s = this.state;
+    if (this.ready()) {
+      if (s.profile && s.screen === 'onb') this.enterHome();
+      else if (!s.profile && s.screen !== 'onb') this.setState({ screen: 'onb', step: 0, detail: null, remoteOpen: false });
+    }
+    if (s.ph !== 'listen' && this.mic) this.stopMic();
     this.cloudPush();
     this.presence();
     this.phLink();
-    const o = {}; SAVED.forEach(k => { o[k] = this.state[k]; });
+    const o = {}; SAVED.forEach(k => { o[k] = s[k]; });
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) {}
   }
-  componentWillUnmount() { this.cloudStop(); clearInterval(this.tick); clearInterval(this.cyc); this.stopMic(); window.removeEventListener('resize', this.onResize); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
+  componentWillUnmount() { this.cloudStop(); clearInterval(this.tick); clearInterval(this.cyc); this.stopMic(); window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
   later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
   flashToast(t) { this.setState({ toast: t, toastOn: true }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toastOn: false }), 1900); }
   push(lines) { const ts = clock(new Date()); this.setState(s => ({ log: [...s.log, ...lines.map(l => ({ ts, ...l }))].slice(-14) })); }
   enterHome() {
     this.homeAt = Date.now();
-    this.setState({ screen: 'home', onboarded: true, log: [{ ts: clock(new Date()), t: this.state.briefing ? 'Buongiorno. Priorità di oggi: il deck, entro le 14:00.' : 'Buongiorno. Tocca il nucleo per parlare.' }] });
+    const s = this.state, hr = new Date().getHours(), name = s.profile && s.profile.name ? ', ' + s.profile.name : '';
+    const hi = (hr < 13 ? 'Buongiorno' : hr < 18 ? 'Buon pomeriggio' : 'Buonasera') + name + '.';
+    const ev = this.eventsOn(todayKey()), nowM = hr * 60 + new Date().getMinutes(), next = ev.find(e => timeMin(e.time) > nowM);
+    const open = arr(s.items).filter(it => it.tipo === 'Attività' && !it.done && it.date && it.date <= todayKey()).length;
+    const brief = !s.briefing ? 'Tocca il nucleo per parlare.' : (next ? `Prossimo: ${next.title.toLowerCase()} alle ${next.time}.` : ev.length ? 'Impegni di oggi finiti.' : 'Nessun impegno oggi.') + (open ? ` ${open} ${open === 1 ? 'attività aperta' : 'attività aperte'}.` : '');
+    this.setState({ screen: 'home', log: [{ ts: clock(new Date()), t: hi + ' ' + brief }] });
   }
+  /* ───── data helpers ───── */
   go(k, remote) {
-    if (k === this.state.screen) return; sfx('nav'); this.navN = (this.navN || 0) + 1; this.setState({ screen: k, wipeArm: false, remoteOpen: false });
+    if (k === this.state.screen) return; sfx('nav'); this.navN = (this.navN || 0) + 1; this.setState({ screen: k, wipeArm: false, remoteOpen: false, detail: null });
     if (!remote && this.state.mirror && this.state.screen !== 'onb') this.sendLive('go', { screen: k });
   }
-  pickDay(i, remote) { if (i === this.state.day) return; this.setState({ day: i }); if (!remote && this.state.mirror) this.sendLive('day', { day: i }); }
+  pickDay(k, remote) { if (!k || k === this.state.sel) return; sfx('click'); this.setState({ sel: k }); if (!remote && this.state.mirror) this.sendLive('day', { k }); }
   openType() { if (['think', 'speak', 'listen'].includes(this.state.ph)) return; this.setState({ typing: true, ph: this.state.ph === 'confirm' ? 'confirm' : 'input' }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 30); }
   wipe() {
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
-    this.setState({ items: [], locked: false, onboarded: false, screen: 'onb', step: 0, wipeArm: false, log: [] });
+    this.setState({ items: [], habits: [], checks: {}, profile: null, screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
+    this.flashToast('Tutti i dati cancellati');
   }
-  setTgt(key, d, min, max) { this.setState(x => ({ tgt: { ...x.tgt, [key]: Math.max(min, Math.min(max, x.tgt[key] + d)) } })); }
   startVoice() {
     const s = this.state; startTilt();
     if (s.ph === 'listen' && this.rec) { this.rec.stop(); return; }
@@ -820,46 +929,45 @@ class App extends React.Component {
     const s = this.state, text = s.text.trim();
     if (!text || s.ph === 'think' || s.ph === 'speak') return;
     if (s.ph === 'confirm') return this.confirm();
-    this.setState({ screen: 'home', ph: 'think', text: '', typing: false });
+    this.setState({ screen: 'home', ph: 'think', text: '', typing: false, detail: null });
     this.push([{ t: '› ' + text, ink: '#e9ecd2' }, { t: 'VEGA › elaboro…', ink: '#6a6d55' }]);
     this.askAI(text).then(res => {
       this.setState(x => ({ log: x.log.slice(0, -1) }));
       if (res && res.kind === 'answer' && res.text) return this.speak(res.text, true);
       if (res && res.kind === 'capture' && res.title) return this.toConfirm(this.fromAI(res));
-      if (isQuestion(text)) {
-        const hit = REPLY.find(([re]) => re.test(text));
-        this.speak(hit ? hit[1] : 'Non ho abbastanza dati su questo. Lo segnalo nella prossima revisione.');
-      } else this.toConfirm(parse(text));
+      if (isQuestion(text)) this.speak(this.answer(text)); else this.toConfirm(parse(text));
     });
   }
   toConfirm(p) { this.setState({ ph: 'confirm', parsed: p }); this.push([{ t: 'ho capito così', ink: '#cfe06a' }]); }
   fromAI(r) {
-    const tipo = ['Attività', 'Evento', 'Spesa', 'Nota', 'Abitudine'].includes(r.tipo) ? r.tipo : 'Attività';
-    const area = r.area || 'Personale';
-    const dayIdx = Number.isInteger(r.dayIdx) && r.dayIdx >= 0 && r.dayIdx <= 6 ? r.dayIdx : (tipo === 'Evento' || tipo === 'Attività' ? 0 : null);
-    const fields = [['TIPO', tipo.toUpperCase()], ['QUANDO', r.quando || 'oggi'], ['AREA', area.toLowerCase()]];
-    if (r.importo) fields.push(['IMPORTO', r.importo]);
-    return { tipo, area, dayIdx, time: r.time || '', title: r.title.charAt(0).toUpperCase() + r.title.slice(1), fields };
+    const tipo = ['Attività', 'Evento', 'Spesa', 'Nota', 'Abitudine', 'Misura'].includes(r.tipo) ? r.tipo : 'Attività';
+    const date = /^\d{4}-\d\d-\d\d$/.test(r.date || '') ? r.date : todayKey();
+    const it = { tipo, title: cap1(String(r.title)), date: tipo === 'Abitudine' ? null : tipo === 'Nota' ? todayKey() : date, time: /^\d\d:\d\d$/.test(r.time || '') ? r.time : '', area: r.area || 'Personale' };
+    if (tipo === 'Spesa') { it.amount = +r.amount || 0; it.cat = CATS.includes(r.cat) ? r.cat : 'Altro'; it.area = 'Finanze'; it.time = ''; }
+    if (tipo === 'Misura') { if (!METRIC[r.metric] || r.metric === 'spend') { it.tipo = 'Attività'; } else { it.metric = r.metric; it.value = r.metric === 'workout' ? Math.round(+r.value || 45) : +r.value || 0; it.title = METRIC[r.metric].label; it.time = ''; } }
+    if (it.tipo === 'Evento' && !it.time) it.tipo = 'Attività';
+    if (it.tipo === 'Attività') { it.done = false; if (it.time) it.tipo = 'Evento'; }
+    if (it.tipo === 'Nota' || it.tipo === 'Abitudine') it.time = '';
+    it.fields = fieldsOf(it); return it;
   }
-
-  /* Uses window.claude.complete when the host provides it; otherwise returns null
-     and VEGA falls back to the local parser and canned replies. */
+  /* Uses window.claude.complete when the host provides it; otherwise VEGA reads your data locally (answer()). */
   async askAI(text) {
     if (!window.claude || !window.claude.complete) return null;
-    const s = this.state;
-    const agenda = Object.entries(EVENTS).map(([i, evs]) => `${DOWL[i]} ${6 + +i} dic: ` + (evs.map(e => `${e[0]} ${e[1]}`).join(', ') || 'libero')).join('\n');
-    const items = s.items.map(i => `- ${i.tipo}: ${i.title} (${i.fields.map(f => f[1]).join(', ')})`).join('\n') || 'nessuno';
-    const system = `Sei VEGA, l'assistente personale di un'app mobile per organizzare la vita e migliorarsi ogni settimana. Rispondi SEMPRE in italiano e SOLO con un oggetto JSON valido, senza testo prima o dopo.
-Oggi è domenica 6 dicembre 2026, ore 09:41, settimana 49.
-Personalità: ${PERSONA[s.persona].label} — ${PERSONA[s.persona].hint} Massimo 2 frasi brevi. Usa i dati, niente frasi motivazionali vuote, niente emoji.
-DATI DELL'UTENTE (settimana 49 vs 48):
-Life Index 78 (+4). Deep work 4,2h (3,1h; obiettivo ${s.tgt.deep}h). Allenamenti 3 (2). Sonno medio 6:40 (7:18), 3 notti corte. Spese €312 (€280; tetto €${s.tgt.budget}), ristoranti €96 (€54). Passi 41k (obiettivo ${s.tgt.steps}k). Diario 5/7 giorni (3/7).
-AGENDA (dayIdx 0 = dom 6 dic … 6 = sab 12 dic):
-${agenda}
-REGISTRATI OGGI:
-${items}
-Se l'utente vuole registrare qualcosa (attività, evento, spesa, nota, abitudine), rispondi:
-{"kind":"capture","title":"titolo breve senza importo","tipo":"Attività|Evento|Spesa|Nota|Abitudine","area":"Lavoro|Salute|Casa|Finanze|Personale|Crescita","dayIdx":0-6 oppure null,"time":"HH:MM oppure vuoto","importo":"€18 oppure vuoto","quando":"etichetta breve, es. gio 10 dic · 07:00, oggi, ogni sera"}
+    const s = this.state, W = this.stats(0), P0 = this.stats(-1), pr = s.profile || {}, tk = todayKey(), d = new Date();
+    const ag = Array.from({ length: 7 }, (_, i) => { const k = dkey(addDays(today0(), i)), ev = this.eventsOn(k), ts = this.tasksOn(k).filter(t => !t.done); return `${longDay(k)} (${k}): ` + ([...ev.map(e => e.time + ' ' + e.title), ...ts.map(t => '[attività] ' + t.title)].join(', ') || 'libero'); }).join('\n');
+    const wk = x => `lavoro concentrato ${hrs(x.S.deep)}, sonno medio ${x.sleepAvg == null ? 'n.d.' : hrs(x.sleepAvg)}, allenamenti ${x.S.work}, spese ${euro(x.S.spend)}, abitudini ${x.sc.habits == null ? 'n.d.' : x.sc.habits + '%'}, indice ${x.index == null ? 'n.d.' : x.index}`;
+    const system = `Sei VEGA, l'assistente personale di ${pr.name || 'questa persona'} in un'app per organizzare la vita e migliorarsi ogni settimana. Rispondi SEMPRE in italiano e SOLO con un oggetto JSON valido, senza testo prima o dopo.
+Oggi è ${longDay(tk)} ${d.getFullYear()} (${tk}), ore ${pad2(d.getHours())}:${pad2(d.getMinutes())}.
+Personalità: ${PERSONA[s.persona].label} — ${PERSONA[s.persona].hint} Massimo 2 frasi brevi. Usa solo i dati qui sotto, non inventare numeri, niente emoji.
+OBIETTIVI SETTIMANALI: lavoro concentrato ${pr.deep}h, sonno ${pr.sleep}h a notte, ${pr.workouts} allenamenti, budget ${euro(pr.budget || 0)}.
+QUESTA SETTIMANA (fin qui): ${wk(W)}.
+SETTIMANA SCORSA: ${wk(P0)}.
+ABITUDINI: ${arr(s.habits).map(x => x.name).join(', ') || 'nessuna'}.
+AGENDA PROSSIMI 7 GIORNI:
+${ag}
+Se l'utente vuole registrare qualcosa, rispondi:
+{"kind":"capture","tipo":"Attività|Evento|Spesa|Nota|Abitudine|Misura","title":"titolo breve senza importo né data","date":"YYYY-MM-DD","time":"HH:MM oppure vuoto","amount":numero o null,"cat":"Cibo|Trasporti|Casa|Svago|Salute|Shopping|Altro","metric":"deep|sleep|workout oppure null","value":numero oppure null,"area":"Lavoro|Salute|Casa|Finanze|Personale|Crescita"}
+(Misura = ore di lavoro concentrato/studio, ore di sonno, oppure un allenamento fatto con i minuti in value.)
 In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
 {"kind":"answer","text":"risposta"}`;
     this.hist = [...(this.hist || []), { role: 'user', content: text }].slice(-8);
@@ -870,7 +978,6 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       return res;
     } catch (e) { this.hist = this.hist.slice(0, -1); return null; }
   }
-
   speak(full, fromAI) {
     if (!fromAI) full = PERSONA[this.state.persona].wrap(full);
     if (this.state.voice && window.speechSynthesis) {
@@ -886,9 +993,11 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     this.timers.push(iv);
   }
   confirm() {
-    const p0 = this.state.parsed; if (!p0) return; const p = Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, p0);
-    const dest = { Evento: 'cal', Attività: 'cal', Spesa: 'review', Abitudine: 'review' }[p.tipo] || null;
-    this.setState(x => ({ ph: 'idle', parsed: null, items: [p, ...x.items], absorb: p.title, absN: (x.absN || 0) + 1, flash: dest, typing: false, text: '' }));
+    const p0 = this.state.parsed; if (!p0) return;
+    const p = this.addItem(p0, true);
+    const dest = { Evento: 'cal', Attività: 'cal', Spesa: 'review', Misura: 'review', Abitudine: 'review', Nota: 'review' }[p.tipo] || null;
+    if (p.date && (p.tipo === 'Evento' || p.tipo === 'Attività')) this.setState({ sel: p.date });
+    this.setState(x => ({ ph: 'idle', parsed: null, absorb: p.title, absN: (x.absN || 0) + 1, flash: dest, typing: false, text: '' }));
     this.push([{ t: '✓ ' + p.title.toLowerCase() + ' · ' + DEST[p.tipo], ink: '#cfe06a' }]);
     try { navigator.vibrate && navigator.vibrate([18, 60, 28]); } catch (e) {}
     this.later(() => { sfx('save'); this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }, 560);
@@ -901,18 +1010,6 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   cancel() { this.setState({ ph: 'idle', parsed: null, text: '' }); this.push([{ t: 'VEGA › annullato.', ink: '#6a6d55' }]); }
 
   /* ── shared pieces (used by phone and desktop) ── */
-  sourceList() {
-    const s = this.state;
-    return Object.keys(s.sources).map(k => ({ k, on: s.sources[k], toggle: () => this.setState(x => ({ sources: { ...x.sources, [k]: !x.sources[k] } })) }));
-  }
-  agendaFor(day) {
-    const s = this.state;
-    const evs = EVENTS[day].map(([time, title, sub, tag]) => ({ time, title, sub, tag, vega: false }));
-    const its = s.items.filter(i => (i.tipo === 'Evento' || i.tipo === 'Attività') && i.dayIdx === day).map(i => ({ time: i.time || '—', title: i.title, sub: 'Registrato con VEGA', tag: i.area.toUpperCase(), vega: true }));
-    const key = t => t === '—' ? 'zz' : t;
-    return [...evs, ...its].sort((a, b) => key(a.time).localeCompare(key(b.time)));
-  }
-  dayLoad() { const s = this.state; return Array.from({ length: 7 }, (_, i) => EVENTS[i].length + s.items.filter(it => it.dayIdx === i && (it.tipo === 'Evento' || it.tipo === 'Attività')).length); }
   line() {
     const s = this.state, ph = s.ph;
     if (ph === 'idle' && (s.rph || Date.now() < (s.rUntil || 0)) && s.rtext) return s.rtext;
@@ -943,26 +1040,30 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         h('span', { onClick: () => this.confirm(), role: 'button', style: css(`cursor:pointer;color:${P.acc};padding:6px 0;border-bottom:1px solid ${P.acc}`) }, 'CONFERMA ↵')));
   }
   weekStrip() {
-    const s = this.state, load = this.dayLoad();
-    return h('div', { style: css('display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px') },
-      Array.from({ length: 7 }, (_, i) => {
-        const on = i === s.day;
-        return h('div', { key: i, onClick: () => this.pickDay(i), role: 'button', 'aria-pressed': on, style: st('cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 0;border-radius:8px;transition:all .2s', { border: `1px solid ${on ? P.ink : P.line}`, background: on ? P.ink : 'transparent' }) },
-          h('span', { style: css(`font-size:8.5px;letter-spacing:.14em;color:#7e8166`) }, DOW[i]),
-          h('span', { style: st(`font:500 20px/1 ${BIG}`, { color: on ? P.bg : P.ink }) }, 6 + i),
-          h('span', { style: { width: 3, height: 3, borderRadius: 2, background: load[i] ? (on ? P.bg : P.acc) : 'transparent' } }));
-      }));
+    const s = this.state, days = this.weekDays(), tk = todayKey(), ws = fromKey(days[0]);
+    const ar = (l, n, a) => h('div', { onClick: () => this.pickDay(dkey(addDays(fromKey(s.sel), n))), role: 'button', 'aria-label': a, style: { cursor: 'pointer', width: 34, height: 30, borderRadius: 7, border: `1px solid ${P.line2}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: P.ink, fontSize: 15, userSelect: 'none' } }, l);
+    return h('div', { style: css('display:flex;flex-direction:column;gap:10px') },
+      h('div', { style: css('display:flex;justify-content:space-between;align-items:center;gap:8px') }, ar('‹', -7, 'Settimana precedente'),
+        h('span', { style: css(LBL + ';text-align:center') }, weekLabel(ws).toUpperCase() + ' · SETT. ' + isoWeek(ws),
+          !days.includes(tk) && h('span', { onClick: () => this.pickDay(tk), role: 'button', style: { cursor: 'pointer', color: P.acc, marginLeft: 10 } }, '· OGGI')),
+        ar('›', 7, 'Settimana successiva')),
+      h('div', { style: css('display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px') },
+        days.map(k => {
+          const on = k === s.sel, d = fromKey(k), isT = k === tk, n = this.eventsOn(k).length + this.tasksOn(k).filter(t => !t.done).length;
+          return h('div', { key: k, onClick: () => this.pickDay(k), role: 'button', 'aria-pressed': on, 'aria-label': longDay(k), style: st('cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 0;border-radius:8px;transition:all .2s', { border: `1px solid ${on ? P.ink : isT ? P.acc : P.line}`, background: on ? P.ink : 'transparent' }) },
+            h('span', { style: st('font-size:8.5px;letter-spacing:.14em', { color: on ? '#4a4d33' : isT ? P.acc : '#7e8166' }) }, DOW[d.getDay()]),
+            h('span', { style: st(`font:500 20px/1 ${BIG}`, { color: on ? P.bg : P.ink }) }, d.getDate()),
+            h('span', { style: { display: 'flex', gap: 2, height: 3 } }, Array.from({ length: Math.min(3, n) }, (_, j) => h('span', { key: j, style: { width: 3, height: 3, borderRadius: 2, background: on ? P.bg : P.acc } }))));
+        })));
   }
   loadStream(height) {
-    const s = this.state;
-    return h(Stream, { key: 'load', data: this.dayLoad().map(v => v + .2), hi: s.day, labels: DOW.map(d => d[0]), fmt: v => Math.round(v - .2) + ' impegni', height, calm: s.calm });
+    const s = this.state, days = this.weekDays(), load = days.map(k => this.eventsOn(k).length + this.tasksOn(k).length);
+    return h(Stream, { key: 'load', data: load.map(v => v + .2), hi: days.indexOf(s.sel), labels: DOW7, fmt: v => Math.round(v - .2) + (Math.round(v - .2) === 1 ? ' impegno' : ' impegni'), height, calm: s.calm });
   }
-  /* Agenda as a timeline: a rail with a node per appointment and a live "now" marker. */
+  /* Agenda of the chosen day: timeline of appointments, tasks, habits, quick add. */
   agendaList() {
-    const s = this.state, agenda = this.agendaFor(s.day), today = s.day === 0, ROW = 66;
-    const d = new Date(s.now), nowM = d.getHours() * 60 + d.getMinutes();
-    const mins = e => { const m = /^(\d\d):(\d\d)$/.exec(e.time); return m ? +m[1] * 60 + +m[2] : null; };
-    const ts = agenda.map(mins);
+    const s = this.state, k = s.sel, tk = todayKey(), today = k === tk, agenda = this.eventsOn(k), ROW = 66, hb = arr(s.habits);
+    const d = new Date(s.now), nowM = d.getHours() * 60 + d.getMinutes(), ts = agenda.map(e => timeMin(e.time));
     let nextI = -1, nowY = null;
     if (today && agenda.length) {
       nextI = ts.findIndex(t => t == null || t > nowM); if (nextI === -1) nextI = agenda.length;
@@ -971,106 +1072,116 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       else if (nextI >= agenda.length || ts[nextI] == null) nowY = Math.min(agenda.length * ROW - 4, c(nextI - 1) + ROW / 2);
       else { const a = ts[nextI - 1], b = ts[nextI]; nowY = c(nextI - 1) + Math.max(0, Math.min(1, (nowM - a) / Math.max(1, b - a))) * ROW; }
     }
-    const RAIL = 58;
-    return h('div', { key: 'list' + s.day, style: css('display:flex;flex-direction:column') },
-      h('div', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.acc};padding-bottom:12px;border-bottom:1px solid ${P.line}`) }, h(Decode, { text: s.day === 0 ? 'OGGI · DOMENICA 06' : `${DOWL[s.day].toUpperCase()} ${pad2(6 + s.day)}` })),
-      agenda.length > 0 && h('div', { style: { position: 'relative', marginTop: 6, height: agenda.length * ROW } },
-        h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, bottom: 0, width: 1, background: `linear-gradient(rgba(${P.rgb},.05), ${P.line2} 12%, ${P.line2} 88%, rgba(${P.rgb},.05))` } }),
-        nowY != null && h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, width: 1, height: nowY, background: `rgba(${P.rgb},.55)`, boxShadow: `0 0 8px rgba(${P.rgb},.6)`, transition: 'height .8s' } }),
-        agenda.map((e, i) => {
-          const past = today && i < nextI, next = today && i === nextI;
-          return h('div', { key: i, style: st('position:absolute;left:0;right:0;display:grid;grid-template-columns:46px 24px 1fr auto;gap:0 0;align-items:center;transition:opacity .4s', Object.assign({ top: i * ROW, height: ROW, opacity: past ? .42 : 1 }, rise(i))) },
-            h('span', { style: { fontSize: 11, color: next ? P.acc : '#7e8166' } }, e.time),
-            h('span', { style: { justifySelf: 'center', marginLeft: 1, width: next ? 9 : 7, height: next ? 9 : 7, borderRadius: '50%', boxSizing: 'border-box', border: `1.5px solid ${past ? P.faint : P.acc}`, background: next ? P.acc : past ? P.faint : P.bg, boxShadow: next ? `0 0 10px ${P.acc}` : 'none', animation: next ? 'nowpulse 2s ease-in-out infinite' : 'none', position: 'relative', zIndex: 1 } }),
-            h('div', { style: css('display:flex;flex-direction:column;gap:3px;padding-left:10px;min-width:0') }, h('span', { style: st('font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: next ? P.hi : P.ink }) }, e.title), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, next && ts[i] != null ? `${e.sub} · tra ${ts[i] - nowM >= 60 ? Math.floor((ts[i] - nowM) / 60) + ' h ' : ''}${(ts[i] - nowM) % 60} min` : e.sub)),
-            h('span', { style: st('font-size:8.5px;letter-spacing:.16em', { color: e.vega ? P.acc : '#7e8166' }) }, e.tag));
-        }),
-        nowY != null && h('div', { 'aria-label': 'Adesso ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()), style: { position: 'absolute', left: 0, right: 0, top: nowY, height: 0, transition: 'top .8s', zIndex: 2, pointerEvents: 'none' } },
-          h('span', { style: { position: 'absolute', left: 0, top: -7, fontSize: 9, letterSpacing: '.08em', color: P.hi, background: P.deep, padding: '1px 3px 1px 0' } }, pad2(d.getHours()) + ':' + pad2(d.getMinutes())),
-          h('span', { style: { position: 'absolute', left: RAIL - 4, top: -4, width: 9, height: 9, borderRadius: '50%', background: P.hi, boxShadow: `0 0 12px ${P.acc}, 0 0 3px ${P.hi}` } }),
-          h('span', { style: { position: 'absolute', left: RAIL + 8, right: 0, top: 0, height: 1, background: `linear-gradient(90deg, ${P.acc}, rgba(${P.rgb},0))` } }),
-          h('span', { style: { position: 'absolute', right: 0, top: -12, fontSize: 8, letterSpacing: '.2em', color: P.acc } }, 'ADESSO'))),
-      agenda.length === 0 && h('div', { style: css(`padding:40px 0;text-align:center;font-size:12px;color:${P.mute}`) }, 'Niente in programma. Blocco libero.'));
+    const RAIL = 58, tasks = this.tasksOn(k).sort((a, b) => (a.done - b.done) || (a.time || '99').localeCompare(b.time || '99')), late = today ? this.overdue() : [];
+    const q = s.qadd || '', add = () => { if (q.trim()) { this.quickAdd(q, k); this.setState({ qadd: '' }); } };
+    return h('div', { key: 'list' + k, style: css('display:flex;flex-direction:column;gap:22px') },
+      h('div', { style: css('display:flex;flex-direction:column') },
+        h('div', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.acc};padding-bottom:12px;border-bottom:1px solid ${P.line}`) }, h(Decode, { text: (today ? 'OGGI · ' : relDay(k) === 'domani' ? 'DOMANI · ' : relDay(k) === 'ieri' ? 'IERI · ' : '') + longDay(k).toUpperCase() })),
+        agenda.length > 0 && h('div', { style: { position: 'relative', marginTop: 6, height: agenda.length * ROW } },
+          h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, bottom: 0, width: 1, background: `linear-gradient(rgba(${P.rgb},.05), ${P.line2} 12%, ${P.line2} 88%, rgba(${P.rgb},.05))` } }),
+          nowY != null && h('div', { 'aria-hidden': true, style: { position: 'absolute', left: RAIL, top: 0, width: 1, height: nowY, background: `rgba(${P.rgb},.55)`, boxShadow: `0 0 8px rgba(${P.rgb},.6)`, transition: 'height .8s' } }),
+          agenda.map((e, i) => {
+            const past = today ? i < nextI : k < tk, next = today && i === nextI;
+            return h('div', { key: e.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: e.id }), role: 'button', style: st('cursor:pointer;position:absolute;left:0;right:0;display:grid;grid-template-columns:46px 24px 1fr auto;align-items:center;transition:opacity .4s', Object.assign({ top: i * ROW, height: ROW, opacity: past ? .42 : 1 }, rise(i))) },
+              h('span', { style: { fontSize: 11, color: next ? P.acc : '#7e8166' } }, e.time),
+              h('span', { style: { justifySelf: 'center', marginLeft: 1, width: next ? 9 : 7, height: next ? 9 : 7, borderRadius: '50%', boxSizing: 'border-box', border: `1.5px solid ${past ? P.faint : P.acc}`, background: next ? P.acc : past ? P.faint : P.bg, boxShadow: next ? `0 0 10px ${P.acc}` : 'none', animation: next ? 'nowpulse 2s ease-in-out infinite' : 'none', position: 'relative', zIndex: 1 } }),
+              h('div', { style: css('display:flex;flex-direction:column;gap:3px;padding-left:10px;min-width:0') }, h('span', { style: st('font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: next ? P.hi : P.ink }) }, e.title),
+                h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, next && ts[i] != null ? `${(e.area || '').toLowerCase()} · tra ${ts[i] - nowM >= 60 ? Math.floor((ts[i] - nowM) / 60) + ' h ' : ''}${(ts[i] - nowM) % 60} min` : (e.area || '').toLowerCase())),
+              h('span', { style: st('font-size:15px;padding:0 4px', { color: P.faint }) }, '›'));
+          }),
+          nowY != null && h('div', { 'aria-label': 'Adesso ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()), style: { position: 'absolute', left: 0, right: 0, top: nowY, height: 0, transition: 'top .8s', zIndex: 2, pointerEvents: 'none' } },
+            h('span', { style: { position: 'absolute', left: 0, top: -7, fontSize: 9, letterSpacing: '.08em', color: P.hi, background: P.deep, padding: '1px 3px 1px 0' } }, pad2(d.getHours()) + ':' + pad2(d.getMinutes())),
+            h('span', { style: { position: 'absolute', left: RAIL - 4, top: -4, width: 9, height: 9, borderRadius: '50%', background: P.hi, boxShadow: `0 0 12px ${P.acc}, 0 0 3px ${P.hi}` } }),
+            h('span', { style: { position: 'absolute', left: RAIL + 8, right: 0, top: 0, height: 1, background: `linear-gradient(90deg, ${P.acc}, rgba(${P.rgb},0))` } }),
+            h('span', { style: { position: 'absolute', right: 0, top: -12, fontSize: 8, letterSpacing: '.2em', color: P.acc } }, 'ADESSO'))),
+        !agenda.length && this.empty('Nessun appuntamento. Blocco libero.')),
+      (tasks.length > 0 || late.length > 0) && h('div', { style: css('display:flex;flex-direction:column') }, this.head('ATTIVITÀ', `${tasks.filter(t => t.done).length}/${tasks.length}`),
+        [...late.map(t => [t, true]), ...tasks.map(t => [t, false])].map(([t, isLate], i) => h('div', { key: t.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: t.id }), role: 'button', style: st(`cursor:pointer;display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid ${P.row}`, rise(i)) },
+          this.box(t.done, () => this.toggleTask(t.id), 'Fatta'),
+          h('span', { style: st('flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: t.done ? P.mute : P.ink, textDecoration: t.done ? 'line-through' : 'none' }) }, t.title),
+          h('span', { style: st('font-size:10px', { color: isLate ? P.warn : P.mute }) }, isLate ? 'in ritardo · ' + relDay(t.date) : t.time || '')))),
+      hb.length > 0 && k <= tk && h('div', { style: css('display:flex;flex-direction:column;gap:10px') }, this.head('ABITUDINI · ' + relDay(k).toUpperCase(), `${hb.filter(x => (s.checks || {})[k] && s.checks[k][x.id]).length}/${hb.length}`),
+        h('div', { style: css('display:flex;flex-wrap:wrap;gap:6px') }, hb.map(x => this.chip(((s.checks || {})[k] && s.checks[k][x.id] ? '✓ ' : '') + x.name, !!((s.checks || {})[k] && s.checks[k][x.id]), () => this.toggleCheck(k, x.id), x.id)))),
+      h('div', { style: css(`display:flex;gap:8px;align-items:flex-end`) },
+        this.fld(q, v => this.setState({ qadd: v }), `Aggiungi a ${relDay(k)}: «riunione alle 15»…`, null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') add(); } }), this.btn('+', add, 'pri', { padding: '10px 16px', fontSize: 14 })));
   }
 
+  /* ───── review ───── */
   indexBlock(big) {
+    const W = this.stats(0), W0 = this.stats(-1), dl = W.index != null && W0.index != null ? W.index - W0.index : null;
     return h('div', { style: css('display:flex;justify-content:space-between;align-items:flex-end') },
-      h('div', { style: css('display:flex;flex-direction:column;gap:4px') }, h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'REVISIONE SETTIMANALE'), h('span', { style: st(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`, big ? { fontSize: 56 } : {}) }, 'SETT. 49')),
-      h('div', { style: css('display:flex;flex-direction:column;align-items:flex-end;gap:2px') }, h(CountUp, { value: 78, style: st(`font:500 52px/1 ${BIG};color:${P.hi}`, big ? { fontSize: 72 } : {}) }), h('span', { style: css(`font-size:10px;color:${P.acc}`) }, '▲ 4 vs sett. 48')));
+      h('div', { style: css('display:flex;flex-direction:column;gap:4px') }, h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'REVISIONE SETTIMANALE'), h('span', { style: st(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`, big ? { fontSize: 56 } : {}) }, 'SETT. ' + isoWeek(new Date()))),
+      h('div', { style: css('display:flex;flex-direction:column;align-items:flex-end;gap:2px') }, W.index == null ? h('span', { style: st(`font:500 52px/1 ${BIG};color:${P.faint}`, big ? { fontSize: 72 } : {}) }, '—') : h(CountUp, { value: W.index, style: st(`font:500 52px/1 ${BIG};color:${P.hi}`, big ? { fontSize: 72 } : {}) }),
+        h('span', { style: st('font-size:10px', { color: dl == null ? P.mute : dl >= 0 ? P.acc : P.warn }) }, dl == null ? (W.index == null ? 'servono dati' : 'indice · tocca') : `${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs sett. ${isoWeek(W0.ws)}`)));
   }
-  indexStream(height) { return h(Stream, { key: 'idx', data: INDEX_HIST, hi: INDEX_HIST.length - 1, labels: INDEX_HIST.map((_, i) => 'S' + (42 + i)), fmt: v => String(v), height, calm: this.state.calm }); }
-  vegaNote() {
+  vegaNote(text) {
     return h('div', { style: Object.assign(css(`position:relative;font-size:13px;line-height:1.65;color:${P.ink};text-wrap:pretty;padding:14px 16px;border:1px solid ${P.line2};border-radius:10px`), this.glass('rgba(207,224,106,.035)')) }, this.corners(P.acc),
-      h('span', { style: css(`display:block;font-size:8.5px;letter-spacing:.2em;color:${P.acc};margin-bottom:6px`) }, 'VEGA'),
-      'Miglior settimana di deep work da ottobre. Due punti deboli: sonno in calo di 38 minuti a notte, spese oltre l’obiettivo di €32, soprattutto ristoranti. Consiglio: schermi spenti alle 23:00, una cena fuori in meno.');
+      h('span', { style: css(`display:block;font-size:8.5px;letter-spacing:.2em;color:${P.acc};margin-bottom:6px`) }, 'VEGA'), text || this.insight(0));
   }
   vsRows() {
-    const rows = [['Deep work', '4,2h', '3,1h', 4.2, 3.1, 1], ['Allenamenti', '3', '2', 3, 2, 1], ['Sonno medio', '6:40', '7:18', 6.67, 7.3, 0], ['Spese', '€312', '€280', 312, 280, 0], ['Diario', '5/7', '3/7', 5, 3, 1]];
+    const W = this.stats(0), W0 = this.stats(-1), wk = isoWeek(new Date()), pk = isoWeek(W0.ws);
+    const pv = (k, v) => k === 'habits' ? v : this.mval(k, W0) == null ? null : v;
+    const rows = [['deep', 'Lavoro', W.S.deep, pv('deep', W0.S.deep), hrs, 1], ['workout', 'Allenamenti', W.S.work, pv('workout', W0.S.work), String, 1], ['sleep', 'Sonno medio', W.sleepAvg, W0.sleepAvg, hrs, 1], ['spend', 'Spese', W.S.spend, pv('spend', W0.S.spend), euro, 0], ['habits', 'Abitudini', W.sc.habits, W0.sc.habits, v => v + '%', 1]];
     return h('div', { style: css('display:flex;flex-direction:column') },
-      h('div', { style: css(`display:grid;grid-template-columns:1fr 64px 64px 18px;gap:8px;font-size:8.5px;letter-spacing:.16em;color:${P.mute};padding-bottom:8px;border-bottom:1px solid ${P.line}`) }, h('span', null, 'VS TE STESSO'), h('span', { style: { textAlign: 'right' } }, 'S49'), h('span', { style: { textAlign: 'right' } }, 'S48'), h('span')),
-      rows.map(([k, now, prev, a, b, up], i) => {
-        const c = up ? P.acc : P.warn, m = Math.max(a, b);
-        return h('div', { key: k, style: st(`padding:10px 0 8px;border-bottom:1px solid ${P.row};display:flex;flex-direction:column;gap:6px`, rise(i)) },
+      h('div', { style: css(`display:grid;grid-template-columns:1fr 64px 64px 18px;gap:8px;font-size:8.5px;letter-spacing:.16em;color:${P.mute};padding-bottom:8px;border-bottom:1px solid ${P.line}`) }, h('span', null, 'VS TE STESSO'), h('span', { style: { textAlign: 'right' } }, 'S' + wk), h('span', { style: { textAlign: 'right' } }, 'S' + pk), h('span')),
+      rows.map(([k, l, a, b, f, upGood], i) => {
+        const has = a != null && b != null && (a || b), up = has ? (upGood ? a >= b : a <= b) : null, c = up == null ? P.faint : up ? P.acc : P.warn, m = Math.max(a || 0, b || 0) || 1;
+        return h('div', { key: k, className: 'row', onClick: () => this.openDetail(AREA_OPEN(k, 0)), role: 'button', style: st(`cursor:pointer;padding:10px 0 8px;border-bottom:1px solid ${P.row};display:flex;flex-direction:column;gap:6px`, rise(i)) },
           h('div', { style: css('display:grid;grid-template-columns:1fr 64px 64px 18px;gap:8px;font-size:12px;align-items:baseline') },
-            h('span', { style: { color: '#c9cdb0' } }, k), h('span', { style: { textAlign: 'right', color: P.hi } }, now), h('span', { style: { textAlign: 'right', color: P.mute } }, prev), h('span', { style: { textAlign: 'right', color: c } }, up ? '▲' : '▼')),
+            h('span', { style: { color: '#c9cdb0' } }, l), h('span', { style: { textAlign: 'right', color: P.hi } }, a == null ? '—' : f(a)), h('span', { style: { textAlign: 'right', color: P.mute } }, b == null ? '—' : f(b)), h('span', { style: { textAlign: 'right', color: c } }, up == null ? '·' : (a === b ? '=' : (a > b ? '▲' : '▼')))),
           h('div', { style: css('display:flex;flex-direction:column;gap:2px') },
-            h(Grow, { w: `${a / m * 100}%`, delay: i * 80, style: { height: 2, background: c } }),
-            h(Grow, { w: `${b / m * 100}%`, delay: i * 80 + 120, style: { height: 2, background: P.line2 } })));
+            h(Grow, { w: `${(a || 0) / m * 100}%`, delay: i * 80, style: { height: 2, background: c } }),
+            h(Grow, { w: `${(b || 0) / m * 100}%`, delay: i * 80 + 120, style: { height: 2, background: P.line2 } })));
       }));
   }
   targetRows() {
-    const s = this.state;
-    return h('div', { style: css('display:flex;flex-direction:column;gap:14px') },
-      h('span', { style: css(`font-size:8.5px;letter-spacing:.16em;color:${P.mute}`) }, 'OBIETTIVI VS REALE'),
-      [['Deep work', 4.2, s.tgt.deep, 'h'], ['Passi', 41, s.tgt.steps, 'k'], ['Spese', 312, s.tgt.budget, '€']].map(([k, a, t, u], i) => {
-        const over = u === '€' && a > t, pct = Math.min(100, Math.round(a / t * 100)), af = String(a).replace('.', ','), c = over ? P.warn : P.acc;
-        return h('div', { key: k, style: css('display:flex;flex-direction:column;gap:7px') },
-          h('div', { style: css('display:flex;justify-content:space-between;font-size:11.5px') }, h('span', { style: { color: '#c9cdb0' } }, k), h('span', { style: { color: c } }, u === '€' ? `€${a} / €${t}` : `${af}${u} / ${t}${u}`)),
-          h('div', { style: css(`height:1px;background:${P.line};position:relative`) },
-            h(Grow, { w: pct + '%', delay: 200 + i * 120, style: { position: 'absolute', left: 0, top: -1, height: 3, background: c, boxShadow: `0 0 8px ${c}` } })));
+    const W = this.stats(0);
+    return h('div', { style: css('display:flex;flex-direction:column;gap:6px') },
+      [['deep', 'Lavoro concentrato'], ['sleep', 'Sonno medio'], ['workout', 'Allenamenti'], ['spend', 'Spese']].map(([k, l], i) => {
+        const a = this.mval(k, W), t = this.mtgt(k), over = (k === 'spend' && a > t) || (k === 'sleep' && a != null && a < t * .9), pct = a == null || !t ? 0 : Math.min(100, Math.round(a / t * 100)), c = over ? P.warn : P.acc;
+        return h('div', { key: k, className: 'row', onClick: () => this.openDetail({ t: 'metric', k, w: 0 }), role: 'button', style: css('cursor:pointer;display:flex;flex-direction:column;gap:7px;padding:7px 0') },
+          h('div', { style: css('display:flex;justify-content:space-between;font-size:11.5px') }, h('span', { style: { color: '#c9cdb0' } }, l), h('span', { style: { color: c } }, `${this.mfmt(k, a)} / ${this.mfmt(k, t)}`)),
+          h('div', { style: css(`height:1px;background:${P.line};position:relative`) }, h(Grow, { w: pct + '%', delay: 200 + i * 120, style: { position: 'absolute', left: 0, top: -1, height: 3, background: c, boxShadow: `0 0 8px ${c}` } })));
       }));
   }
-  lockBtn() {
-    const s = this.state;
-    return h('div', { onClick: () => { if (!s.locked) { this.setState({ locked: true }); this.flashToast('Obiettivi sett. 50 fissati'); } }, role: 'button', style: st('cursor:pointer;text-align:center;padding:14px;border-radius:10px;font-size:12px;font-weight:600;letter-spacing:.06em;border:1px solid #3a3d26;transition:all .2s', { background: s.locked ? 'transparent' : P.ink, color: s.locked ? P.acc : P.bg }) }, s.locked ? 'Obiettivi sett. 50 fissati ✓' : 'Fissa gli obiettivi della sett. 50');
-  }
+
+  /* ───── settings ───── */
   settingsBody() {
-    const s = this.state;
+    const s = this.state, pr = s.profile || {};
     const tog = (key, label, sub) => h('div', { key, onClick: () => { if (key === 'sound') SFX.on = true; sfx('click'); this.setState(x => ({ [key]: !x[key] })); }, role: 'switch', 'aria-checked': !!s[key], style: css(`cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid ${P.row}`) },
       h('div', { style: css('display:flex;flex-direction:column;gap:3px') }, h('span', { style: css(`font-size:12.5px;color:${P.ink}`) }, label), h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, sub)),
       h('div', { style: st('width:36px;height:20px;border-radius:10px;position:relative;transition:background .2s;flex:none', { background: s[key] ? P.acc : P.line2 }) },
         h('div', { style: st(`position:absolute;top:2px;width:16px;height:16px;border-radius:8px;background:${P.bg};transition:left .2s`, { left: s[key] ? 18 : 2 }) })));
     return [
       this.accountBlock(),
+      this.tapCard('pf', () => this.openDetail({ t: 'profile' }), [
+        h('div', { key: 'h' }, this.head('PROFILO', 'MODIFICA ›')),
+        h('span', { key: 'n', style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, (pr.name || '—').toUpperCase()),
+        h('span', { key: 'g', style: css(`font-size:10.5px;line-height:1.6;color:${P.dim}`) }, `${fmtN(pr.deep || 0)}h di lavoro · ${fmtN(pr.sleep || 0)}h di sonno · ${pr.workouts || 0} allenamenti · ${euro(pr.budget || 0)} a settimana`),
+      ], { display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px' }),
+      this.tapCard('hb', () => this.openDetail({ t: 'habits', w: 0 }), [h('div', { key: 'h' }, this.head('ABITUDINI', 'GESTISCI ›')), h('span', { key: 'n', style: css(`font-size:12px;line-height:1.6;color:${P.ink}`) }, arr(s.habits).map(x => x.name).join(' · ') || 'Nessuna abitudine')], { display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px' }),
       h('div', { key: 'core', style: Object.assign(css(`position:relative;display:flex;align-items:center;gap:16px;padding:6px 14px 6px 0;border:1px solid ${P.line2};border-radius:12px`), this.glass()) }, this.corners(),
         h('div', { style: { width: 130, height: 130, flex: 'none' } }, h(Core, { key: 'set', size: 130, count: 650, state: s.voice ? 'listening' : 'idle', calm: s.calm })),
         h('div', { style: css('display:flex;flex-direction:column;gap:4px') },
           h('span', { style: css(`font:500 26px/1 ${BIG};color:${P.hi}`) }, PERSONA[s.persona].label.toUpperCase()),
           h('span', { style: css(`font-size:10.5px;line-height:1.5;color:${P.dim}`) }, PERSONA[s.persona].hint),
-          h('span', { style: css(`font-size:9px;letter-spacing:.16em;color:${P.mute}`) }, `${Object.values(s.sources).filter(Boolean).length}/5 FONTI · ${s.calm ? 'CALMO' : 'ATTIVO'}`))),
+          h('span', { style: css(`font-size:9px;letter-spacing:.16em;color:${P.mute}`) }, `${arr(s.items).length} VOCI · ${s.calm ? 'CALMO' : 'ATTIVO'}`))),
       !IS_PHONE && h('div', { key: 'v', style: css('display:flex;flex-direction:column;gap:10px') },
         h('span', { style: css(LBL) }, 'VISTA'),
-        h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
-          [['auto', 'Automatica'], ['desk', 'Cruscotto'], ['phone', 'Telefono']].map(([k, l]) => h('div', { key: k, onClick: () => this.setState({ view: k, desk: isDesk(k) }), role: 'button', 'aria-pressed': s.view === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.view === k ? P.ink : 'transparent', color: s.view === k ? P.bg : P.dim }) }, l))),
+        this.seg([['auto', 'Automatica'], ['desk', 'Cruscotto'], ['phone', 'Telefono']], s.view, k => this.setState({ view: k, desk: isDesk(k) })),
         h('span', { style: css(`font-size:10.5px;color:${P.mute}`) }, s.view === 'auto' ? 'Cruscotto quando la finestra è larga, telefono quando è stretta.' : s.view === 'desk' ? 'Sempre il cruscotto con i grafici.' : 'Sempre la vista telefono con il nucleo.')),
       this.colorBlock(),
       this.themeBlock(),
-      h('div', { key: 'p', style: css('display:flex;flex-direction:column;gap:10px') },
-        h('span', { style: css(LBL) }, 'PERSONALITÀ'),
-        h('div', { style: css(`display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
-          Object.entries(PERSONA).map(([k, p]) => h('div', { key: k, onClick: () => this.setState({ persona: k }), role: 'button', 'aria-pressed': s.persona === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: s.persona === k ? P.ink : 'transparent', color: s.persona === k ? P.bg : P.dim }) }, p.label)))),
+      h('div', { key: 'p', style: css('display:flex;flex-direction:column;gap:10px') }, h('span', { style: css(LBL) }, 'PERSONALITÀ'), this.seg(Object.entries(PERSONA).map(([k, p]) => [k, p.label]), s.persona, k => this.setState({ persona: k }))),
       h('div', { key: 't', style: css('display:flex;flex-direction:column') },
         h('span', { style: css(LBL + ';padding-bottom:6px') }, 'COMPORTAMENTO'),
-        tog('voice', 'Risposte vocali', 'VEGA legge ad alta voce le risposte'), tog('briefing', 'Briefing mattutino', 'Apri la giornata con la priorità di oggi'), tog('calm', 'Movimento calmo', 'Nucleo e grafici più lenti'), tog('sound', 'Suoni', 'Piccoli suoni quando tocchi, salvi o cambi sezione'), FB && tog('mirror', 'Dispositivi a specchio', 'Telefono e PC cambiano sezione e reagiscono insieme')),
-      h('div', { key: 'f', style: css('display:flex;flex-direction:column;gap:10px') },
-        h('span', { style: css(LBL) }, 'FONTI'),
-        h('div', { style: css('display:flex;flex-wrap:wrap;gap:6px') }, this.sourceList().map(x => h('div', { key: x.k, onClick: x.toggle, role: 'button', 'aria-pressed': x.on, style: st('cursor:pointer;padding:7px 11px;border-radius:6px;font-size:11px;transition:all .2s', { border: `1px solid ${x.on ? '#4a4d33' : P.line}`, background: x.on ? 'rgba(207,224,106,.06)' : 'transparent', color: x.on ? P.hi : '#8a8d74' }) }, x.k)))),
+        tog('voice', 'Risposte vocali', 'VEGA legge ad alta voce le risposte'), tog('briefing', 'Briefing', 'All’apertura VEGA ti dice il prossimo impegno e le attività aperte'), tog('calm', 'Movimento calmo', 'Nucleo e grafici più lenti'), tog('sound', 'Suoni', 'Piccoli suoni quando tocchi, salvi o cambi sezione'), FB && tog('mirror', 'Dispositivi a specchio', 'Telefono e PC cambiano sezione e aprono gli stessi pannelli insieme')),
       h('div', { key: 'a', style: css('display:flex;flex-direction:column;gap:4px;font-size:11px') },
-        h('div', { onClick: () => this.setState({ screen: 'onb', step: 0 }), role: 'button', style: css(`cursor:pointer;color:${P.dim};text-decoration:underline;text-underline-offset:3px;padding:6px 0`) }, 'Rivedi l’onboarding'),
-        h('div', { onClick: () => s.wipeArm ? this.wipe() : this.setState({ wipeArm: true }), role: 'button', style: st('cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:6px 0', { color: P.warn, fontWeight: s.wipeArm ? 600 : 400 }) }, s.wipeArm ? 'Tocca di nuovo per cancellare tutto' : 'Cancella i dati salvati')),
+        h('div', { onClick: () => s.wipeArm ? this.wipe() : this.setState({ wipeArm: true }), role: 'button', style: st('cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:6px 0', { color: P.warn, fontWeight: s.wipeArm ? 600 : 400 }) }, s.wipeArm ? 'Tocca di nuovo: cancella tutto, anche sull’altro dispositivo' : 'Cancella tutti i dati e ricomincia')),
     ];
   }
 
+  /* ───── phone screens ───── */
   themeBlock() {
     const s = this.state, cur = s.theme || 'holo', T = [['holo', 'Olografico'], ['term', 'Terminale'], ['mini', 'Minimal']];
     const hint = { holo: 'Vetro, bagliori, grana e angoli da interfaccia.', term: 'Verde fosforo, righe da vecchio monitor, tutto a caratteri da computer.', mini: 'Niente grana, bagliori o particelle di fondo: pulito.' };
@@ -1106,42 +1217,40 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
 
   /* ───────── PHONE ───────── */
   renderOnb() {
-    const s = this.state, vh = s.vh, coreS = Math.round(Math.min(280, Math.min(s.vw, 430) - 60, vh * .3));
-    const tg = (key, label, step, fmt, min, max) => ({ key, label, text: fmt(s.tgt[key]), dec: () => this.setTgt(key, -step, min, max), inc: () => this.setTgt(key, step, min, max) });
-    const targets = [tg('deep', 'Deep work', 1, v => v + 'H', 1, 40), tg('steps', 'Passi', 5, v => v + 'K', 10, 140), tg('budget', 'Tetto spese', 20, v => '€' + v, 40, 2000)];
-    const sq = { cursor: 'pointer', width: 30, height: 30, borderRadius: 6, border: '1px solid #3a3d26', display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none' };
+    const s = this.state, su = s.su || SU0(), step = s.step || 0, N = 4, coreS = Math.round(Math.max(120, Math.min(220, Math.min(s.vw, 430) - 120, s.vh * .22)));
+    const set = o => this.setState(x => ({ su: Object.assign({}, x.su || SU0(), o) }));
+    const name = (su.name || '').trim();
+    const next = () => { if (step === 0 && !name) return this.flashToast('Scrivi il tuo nome'); sfx('click'); if (step < N - 1) this.setState({ step: step + 1 }); else this.finishSetup(); };
+    const T = t => h('span', { key: 't', style: css(`font:500 38px/1.02 ${BIG};letter-spacing:.02em;color:${P.hi}`) }, h(Decode, { text: t })), S = t => h('span', { key: 's', style: css(`font-size:12.5px;line-height:1.6;color:${P.dim}`) }, t);
+    const addCustom = () => { const n = cap1((su.custom || '').trim()); if (n && !su.habits.includes(n)) set({ habits: [...su.habits, n], custom: '' }); };
+    const sugg = [...HABIT_SUGGEST, ...su.habits.filter(x => !HABIT_SUGGEST.includes(x))];
     return h('div', { style: st('position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;overflow-y:auto', { padding: 'calc(env(safe-area-inset-top) + 16px) 24px calc(env(safe-area-inset-bottom) + 20px)' }) },
-      h('div', { style: css(`display:flex;justify-content:space-between;font-size:9px;letter-spacing:.22em;color:${P.mute}`) }, h('span', null, 'VEGA'), h('span', null, `0${s.step + 1} / 03`)),
-      h('div', { style: { alignSelf: 'center', marginTop: 4, flex: 'none', width: coreS, height: coreS } }, h(Core, { key: 'onb', size: coreS, count: 900, state: ['idle', 'listening', 'working'][s.step], calm: s.calm })),
-      s.step === 0 && h('div', { style: css('display:flex;flex-direction:column;gap:14px;margin-top:8px') },
-        h('span', { style: css(`font:500 40px/1.02 ${BIG};letter-spacing:.02em;color:${P.hi}`) }, 'SONO VEGA.', h('br'), 'TENGO IL CONTO, TU VAI AVANTI.'),
-        h('span', { style: css(`font-size:12.5px;line-height:1.6;color:${P.dim}`) }, 'Leggo agenda, salute, spese e note, poi ti dico cosa è cambiato e cosa conta adesso. Calma, dati, poche parole.')),
-      s.step === 1 && h('div', { style: css('display:flex;flex-direction:column;gap:16px;margin-top:8px') },
-        h('span', { style: css(`font:500 36px/1.02 ${BIG};color:${P.hi}`) }, 'COLLEGA LE TUE FONTI'),
-        h('span', { style: css(`font-size:12px;line-height:1.6;color:${P.dim}`) }, 'Più fonti, lettura più precisa. Puoi cambiarle dopo.'),
-        h('div', { style: css('display:flex;flex-direction:column;gap:6px') }, this.sourceList().map((x, i) => h('div', { key: x.k, onClick: x.toggle, role: 'switch', 'aria-checked': x.on, style: st('cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:8px;font-size:12px;transition:all .2s', Object.assign({ border: `1px solid ${x.on ? '#4a4d33' : P.line}`, background: x.on ? 'rgba(207,224,106,.06)' : 'transparent' }, rise(i))) },
-          h('span', { style: { color: x.on ? P.hi : '#8a8d74' } }, x.k), h('span', { style: st('font-size:9px;letter-spacing:.18em', { color: x.on ? P.acc : P.faint }) }, x.on ? 'COLLEGATO' : 'SPENTO'))))),
-      s.step === 2 && h('div', { style: css('display:flex;flex-direction:column;gap:16px;margin-top:8px') },
-        h('span', { style: css(`font:500 36px/1.02 ${BIG};color:${P.hi}`) }, 'OBIETTIVI SETTIMANALI'),
-        h('span', { style: css(`font-size:12px;line-height:1.6;color:${P.dim}`) }, 'Ti misuro contro questi e contro te stesso della settimana scorsa.'),
-        h('div', { style: css('display:flex;flex-direction:column;gap:6px') }, targets.map(t => h('div', { key: t.key, style: css(`display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 14px;border-radius:8px;border:1px solid ${P.line2}`) },
-          h('span', { style: css('font-size:12px;color:#c9cdb0') }, t.label),
-          h('div', { style: css('display:flex;align-items:center;gap:10px') },
-            h('div', { onClick: t.dec, style: sq, role: 'button', 'aria-label': 'Diminuisci ' + t.label }, '−'),
-            h('span', { style: css(`font:500 22px ${BIG};min-width:58px;text-align:center;color:${P.hi}`) }, t.text),
-            h('div', { onClick: t.inc, style: sq, role: 'button', 'aria-label': 'Aumenta ' + t.label }, '+')))))),
+      h('div', { style: css(`display:flex;justify-content:space-between;font-size:9px;letter-spacing:.22em;color:${P.mute}`) }, h('span', null, 'VEGA · CONFIGURAZIONE'), h('span', null, `0${step + 1} / 0${N}`)),
+      h('div', { style: { alignSelf: 'center', marginTop: 4, flex: 'none', width: coreS, height: coreS } }, h(Core, { key: 'onb', size: coreS, count: 800, state: ['idle', 'listening', 'working', 'speaking'][step], calm: s.calm, pulse: su.habits.length })),
+      h('div', { key: 'st' + step, style: { display: 'flex', flexDirection: 'column', gap: 14, marginTop: 6, animation: 'rise .45s both' } },
+        step === 0 && [T('CIAO. SONO VEGA.'), S('Si parte da zero: nessun dato di prova. Due minuti per conoscerti e poi tengo il conto di tutto quello che mi dici. Come ti chiami?'),
+          h('div', { key: 'f' }, this.fld(su.name, v => set({ name: v }), 'Il tuo nome', { fontSize: 24, padding: '12px 2px' }, { autoComplete: 'given-name', enterKeyHint: 'next', onKeyDown: e => { if (e.key === 'Enter') next(); } }))],
+        step === 1 && [T(`OBIETTIVI${name ? ', ' + name.toUpperCase() : ''}`), S('Ogni settimana ti misuro contro questi numeri e contro te stesso della settimana prima. Puoi cambiarli quando vuoi.'),
+          h('div', { key: 'g', style: css('display:flex;flex-direction:column;gap:6px') }, TGT.map(([k, l, u, d, mn, mx, f]) => this.stepper(k, l, u, f(su[k]), () => set({ [k]: Math.max(mn, Math.round((su[k] - d) * 10) / 10) }), () => set({ [k]: Math.min(mx, Math.round((su[k] + d) * 10) / 10) }))))],
+        step === 2 && [T('ABITUDINI'), S('Cosa vuoi fare ogni giorno? Le spunti dall’agenda e VEGA conta le serie. Puoi anche saltare.'),
+          h('div', { key: 'c', style: css('display:flex;flex-wrap:wrap;gap:6px') }, sugg.map(x => this.chip(x, su.habits.includes(x), () => set({ habits: su.habits.includes(x) ? su.habits.filter(y => y !== x) : [...su.habits, x] })))),
+          h('div', { key: 'a', style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(su.custom, v => set({ custom: v }), 'Un’altra abitudine…', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') addCustom(); } }), this.btn('AGGIUNGI', addCustom))],
+        step === 3 && [T(`PRONTO${name ? ', ' + name.toUpperCase() : ''}.`), S('Tocca il nucleo e parla, oppure scrivi. Capisco da solo dove mettere le cose:'),
+          h('div', { key: 'x', style: css('display:flex;flex-direction:column;gap:6px') }, [['«Dentista venerdì alle 10»', 'agenda'], ['«Pranzo 12 euro»', 'spese'], ['«Ho dormito 7 ore»', 'sonno'], ['«2 ore di studio»', 'lavoro concentrato'], ['«Palestra fatta»', 'allenamenti'], ['«Chiamare Marco domani»', 'attività'], ['«Quanto ho speso questa settimana?»', 'domanda']].map(([a, b], i) =>
+            h('div', { key: a, style: st(`display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:8px;border:1px solid ${P.line2};font-size:12px`, rise(i)) }, h('span', { style: { color: P.ink } }, a), h('span', { style: { color: P.acc, fontSize: 9, letterSpacing: '.14em', textTransform: 'uppercase', alignSelf: 'center', whiteSpace: 'nowrap' } }, '→ ' + b))))]),
       h('div', { style: css('margin-top:auto;padding-top:20px;display:flex;flex-direction:column;gap:12px') },
-        h('div', { className: 'press', onClick: () => s.step < 2 ? this.setState({ step: s.step + 1 }) : this.enterHome(), role: 'button', style: css(`cursor:pointer;text-align:center;padding:15px;border-radius:10px;background:${P.ink};color:${P.bg};font-size:13px;font-weight:600;letter-spacing:.06em;user-select:none`) }, s.step === 2 ? 'Inizia' : 'Continua'),
-        h('div', { style: css('display:flex;justify-content:center;gap:6px') }, [0, 1, 2].map(i => h('div', { key: i, style: st('height:3px;border-radius:2px;transition:all .3s', { width: i === s.step ? 22 : 8, background: i === s.step ? P.acc : '#3a3d26' }) })))));
+        h('div', { style: css('display:flex;gap:8px') },
+          step > 0 && this.btn('INDIETRO', () => this.setState({ step: step - 1 }), null, { flex: '0 0 auto', padding: '15px 16px' }),
+          h('div', { className: 'press', onClick: next, role: 'button', style: st(`flex:1;cursor:pointer;text-align:center;padding:15px;border-radius:10px;font-size:13px;font-weight:600;letter-spacing:.06em;user-select:none;transition:all .2s`, { background: step === 0 && !name ? P.line2 : P.ink, color: step === 0 && !name ? P.mute : P.bg }) }, step === N - 1 ? 'Inizia' : step === 2 && !su.habits.length ? 'Salta' : 'Continua')),
+        h('div', { style: css('display:flex;justify-content:center;gap:6px') }, Array.from({ length: N }, (_, i) => h('div', { key: i, style: st('height:3px;border-radius:2px;transition:all .3s', { width: i === step ? 22 : 8, background: i === step ? P.acc : '#3a3d26' }) })))));
   }
-
   renderHome() {
     const s = this.state, ph = s.ph, coreS = Math.round(Math.min(560, s.vw * 1.25, s.vh * .64));
     const typing = !!s.typing && ph !== 'confirm', showLine = !s.typing && ph !== 'confirm' && !s.absorb && this.lineOn();
     /* the core sits in the middle of the free space; words appear below it only while VEGA is talking */
     const areaTop = 40, areaBot = s.vh - 64, coreY = (areaTop + areaBot) / 2, boxY = areaBot - 34 - 65;
     return h('div', { style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' } },
-      h('div', { style: st(`position:absolute;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`, { top: `calc(${TOP} + 14px)` }) }, h(Decode, { text: STAT[ph], dur: 450 })),
+      h('div', { style: st(`position:absolute;left:0;right:0;text-align:center;font-size:8.5px;letter-spacing:.26em;color:${P.mute}`, { top: `calc(${TOP} + 14px)` }) }, h(Decode, { text: statLabel(ph), dur: 450 })),
       h('div', { style: { position: 'absolute', left: 0, right: 0, top: TOP, bottom: BOT, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 24 } },
         h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', flex: 'none', width: coreS, height: coreS, WebkitTapHighlightColor: 'transparent' } },
           h(Core, { key: 'home', size: coreS, count: 1500, interactive: true, intro: true, onLink: this.linkFn || (this.linkFn = (k, v) => this.link(k, v)), send: s.sendN, beat: s.beat && s.beat.n, state: CORE_ST[ph !== 'idle' ? ph : (s.rph || 'idle')], calm: s.calm, pulse: s.pulse }))),
@@ -1158,24 +1267,27 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     return h('div', { style: st('position:absolute;left:0;right:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 24px 24px;display:flex;flex-direction:column;gap:22px', { top: TOP, bottom: BOT }) }, children);
   }
   renderCal() {
+    const s = this.state, d = fromKey(s.sel);
     return this.phoneScroll([
-      h('div', { key: 'h', style: css('display:flex;justify-content:space-between;align-items:baseline') }, h('span', { style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: 'DICEMBRE' })), h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, 'SETT. 49')),
+      h('div', { key: 'h', style: css('display:flex;justify-content:space-between;align-items:baseline') }, h('span', { style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: MON[d.getMonth()].toUpperCase() })), h('span', { style: css(`font-size:9px;letter-spacing:.2em;color:${P.mute}`) }, String(d.getFullYear()))),
       h('div', { key: 'w' }, this.weekStrip()),
-      this.card('s', h('div', { style: css(LBL + ';padding:0 12px') }, 'CARICO SETTIMANA'), this.loadStream(110)),
+      this.card('s', h('div', { style: css(LBL + ';padding:0 12px') }, 'CARICO SETTIMANA'), this.loadStream(100)),
       h('div', { key: 'l' }, this.agendaList()),
     ]);
   }
   renderReview() {
     return this.phoneScroll([
-      h('div', { key: 'i' }, this.indexBlock()),
-      this.card('s', h('div', { style: css(LBL + ';padding:0 12px') }, 'LIFE INDEX · 8 SETTIMANE'), this.indexStream(120)),
+      this.tapCard('i', () => this.openDetail({ t: 'index', w: 0 }), [h('div', { key: 'b' }, this.indexBlock()), h('div', { key: 't', style: { marginTop: 14 } }, this.indexTrend(96))], { padding: '14px 14px 10px', background: 'transparent', backdropFilter: 'none', WebkitBackdropFilter: 'none', border: 'none' }),
       h('div', { key: 'n' }, this.vegaNote()),
-      this.card('r', h('div', { style: css(LBL + ';padding:0 12px') }, 'AREE · QUESTA SETTIMANA VS OBIETTIVO'), h('div', { style: { padding: '6px 12px 14px' } }, h(Radar, { areas: AREAS, prev: AREAS_PREV }), this.radarKey())),
+      this.metricGrid(),
+      this.habitsCard(),
+      this.tasksCard(),
+      this.radarCard(),
       h('div', { key: 'v' }, this.vsRows()),
-      h('div', { key: 't' }, this.targetRows()),
-      h('div', { key: 'b' }, this.lockBtn()),
     ]);
   }
+
+  /* ───── desktop panes ───── */
   renderSet() {
     return this.phoneScroll([h('span', { key: 't', style: css(`font:500 44px/1 ${BIG};letter-spacing:.06em;color:${P.hi}`) }, h(Decode, { text: 'IMPOSTAZIONI' })), ...this.settingsBody()]);
   }
@@ -1193,6 +1305,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       this.introEl(),
       s.screen === 'home' && this.linkBadge(true),
       this.remoteSheet(),
+      this.detailEl(),
       this.fxLayer(),
       s.screen !== 'onb' && h('nav', { style: Object.assign({ position: 'absolute', left: 0, right: 0, bottom: 0, height: 'calc(64px + env(safe-area-inset-bottom))', padding: '0 14px env(safe-area-inset-bottom)', display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', alignItems: 'stretch', zIndex: 4, borderTop: `1px solid ${THEME === 'mini' ? P.line : 'rgba(207,224,106,.08)'}`, boxSizing: 'border-box' }, this.glass('rgba(7,7,5,.6)')) },
         nav.map(([k, l]) => { const on = s.screen === k, fl = this.state.flash === k;
@@ -1215,13 +1328,15 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       h('div', { style: css('padding:12px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto') }, body));
   }
   deskHeader() {
-    const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOSTAZIONI']];
-    const metrics = [['INDICE', '78', '▲4', P.acc], ['DEEP WORK', '4,2H', '▲35%', P.acc], ['SONNO', '6:40', '▼38m', P.warn], ['SPESE', '€312', '▲€32', P.warn]];
-    return h('header', { style: css(`display:flex;align-items:center;gap:28px;padding:0 24px;border-bottom:1px solid ${P.line}`) },
-      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, h(Decode, { text: 'VEGA', dur: 900 })), h('span', { style: css(LBL) }, 'life os · sett. 49')),
+    const s = this.state, nav = [['home', 'NUCLEO'], ['cal', 'AGENDA'], ['review', 'REVIEW'], ['set', 'IMPOSTAZIONI']], W = this.stats(0), W0 = this.stats(-1);
+    const dlt = (k, f, upGood) => { const a = this.mval(k, W), b = this.mval(k, W0); if (a == null || b == null || (!a && !b)) return ['', P.mute]; const d = a - b, good = upGood ? d >= 0 : d <= 0; return [(d >= 0 ? '▲' : '▼') + f(Math.abs(d)), good ? P.acc : P.warn]; };
+    const metrics = [['index', 'INDICE', W.index == null ? '—' : String(W.index), W.index != null && W0.index != null ? [(W.index >= W0.index ? '▲' : '▼') + Math.abs(W.index - W0.index), W.index >= W0.index ? P.acc : P.warn] : ['', P.mute]],
+      ['deep', 'LAVORO', hrs(W.S.deep).toUpperCase(), dlt('deep', hrs, 1)], ['sleep', 'SONNO', W.sleepAvg == null ? '—' : hrs(W.sleepAvg).toUpperCase(), dlt('sleep', v => fmtN(v * 60, 0) + 'm', 1)], ['spend', 'SPESE', euro(W.S.spend), dlt('spend', v => euro(v), 0)]];
+    return h('header', { style: css(`display:flex;align-items:center;gap:24px;padding:0 24px;border-bottom:1px solid ${P.line}`) },
+      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, h(Decode, { text: 'VEGA', dur: 900 })), h('span', { style: css(LBL) }, (s.profile && s.profile.name ? s.profile.name.toLowerCase() + ' · ' : '') + 'sett. ' + isoWeek(new Date()))),
       h('nav', { style: css('display:flex;gap:4px') }, nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;padding:8px 12px;border-radius:7px;font-size:10px;letter-spacing:.18em;transition:all .2s', Object.assign({ background: s.screen === k ? P.ink : 'transparent', color: s.screen === k ? P.bg : P.mute }, this.navFx(k))) }, l))),
-      h('div', { style: css('display:flex;gap:22px;margin-left:auto') }, metrics.map(([k, v, d, c]) => h('div', { key: k, style: css('display:flex;flex-direction:column;gap:1px') },
-        h('span', { style: css(LBL) }, k), h('span', { style: css('display:flex;gap:6px;align-items:baseline') }, h('span', { style: css(`font:500 22px/1 ${BIG};color:${P.hi}`) }, v), h('span', { style: st('font-size:9.5px', { color: c }) }, d))))),
+      h('div', { style: css('display:flex;gap:6px;margin-left:auto') }, metrics.map(([k, l, v, [d, c]]) => h('div', { key: k, className: 'tap', onClick: () => this.openDetail(k === 'index' ? { t: 'index', w: 0 } : { t: 'metric', k, w: 0 }), role: 'button', title: 'Apri il dettaglio', style: css('cursor:pointer;display:flex;flex-direction:column;gap:1px;padding:6px 9px;border-radius:8px;border:1px solid transparent') },
+        h('span', { style: css(LBL) }, l), h('span', { style: css('display:flex;gap:6px;align-items:baseline') }, h('span', { style: css(`font:500 22px/1 ${BIG};color:${P.hi}`) }, v), h('span', { style: st('font-size:9.5px', { color: c }) }, d))))),
       this.linkBadge(),
       h('div', { style: css(`font-size:11px;color:${P.dim};display:flex;gap:6px;align-items:center;white-space:nowrap`) }, clock(new Date(s.now)), h('span', { style: { color: P.acc, animation: 'blink 1.4s steps(1) infinite' } }, '●'), 'LIVE'));
   }
@@ -1231,46 +1346,48 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       h('span', { style: { color: P.mute } }, l.ts || ''), h('span', { style: { color: /^✓/.test(l.t) ? P.acc : /^›/.test(l.t) ? P.hi : P.dim } }, l.t))), { flex: '1 1 0' });
   }
   weekPane() {
-    return this.pane('ore di deep work', 'sett. 49', h('div', { style: css('display:flex;align-items:flex-end;gap:8px;height:120px') },
-      WEEK_H.map((v, i) => h('div', { key: i, style: css('flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end') },
-        h('span', { style: st('font-size:9px', { color: i === 0 ? P.acc : P.mute }) }, String(v).replace('.', ',')),
-        h(Grow, { vertical: true, w: `${v / 7 * 80}%`, delay: i * 70, style: { width: '100%', borderRadius: 3, background: i === 0 ? P.acc : 'rgba(207,224,106,.28)', boxShadow: i === 0 ? `0 0 14px rgba(${P.rgb},.5)` : 'none' } }),
-        h('span', { style: st('font-size:9px', { color: i === 0 ? P.acc : P.mute }) }, DOW[i][0])))), { flex: 'none' });
+    const W = this.stats(0), tk = todayKey();
+    return this.pane('lavoro concentrato', 'tocca un giorno', this.bars({ vals: W.deep, labels: W.days.map(x => DOW[fromKey(x).getDay()].slice(0, 1)), fmt: x => fmtN(x), target: this.mtgt('deep') / 7, sel: W.days.indexOf(tk), future: W.days.map(x => x > tk), onSel: i => this.openDetail({ t: 'metric', k: 'deep', w: 0, sel: i }), height: 130 }), { flex: 'none' });
   }
   radarKey() {
     const k = (c, dash, l) => h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } }, h('span', { style: { width: 14, height: 0, borderTop: `1.5px ${dash ? 'dashed' : 'solid'} ${c}` } }), l);
-    return h('div', { style: css(`display:flex;justify-content:center;gap:16px;font-size:9.5px;letter-spacing:.06em;color:${P.mute};margin-top:6px`) }, k(P.acc, 0, 'sett. 49'), k(P.mute, 1, 'sett. 48'), k(P.faint, 1, 'obiettivo'));
+    return h('div', { style: css(`display:flex;justify-content:center;gap:16px;font-size:9.5px;letter-spacing:.06em;color:${P.mute};margin-top:6px`) }, k(P.acc, 0, 'questa sett.'), k(P.mute, 1, 'precedente'), k(P.faint, 1, 'obiettivo'));
   }
   areasPane() {
-    return this.pane('aree', 'vs obiettivo', AREAS.map(([k, v, bad], i) => h('div', { key: k, style: css('display:grid;grid-template-columns:70px 1fr 36px;gap:10px;align-items:center;font-size:11px') },
-      h('span', { style: { color: '#c9cdb0' } }, k),
-      h('div', { style: css(`height:6px;background:${P.row};border-radius:3px;overflow:hidden`) }, h(Grow, { w: Math.min(100, v) + '%', delay: 150 + i * 90, style: { height: '100%', background: bad ? P.warn : P.acc } })),
-      h('span', { style: { color: bad ? P.warn : P.dim, textAlign: 'right' } }, v + '%'))), { flex: 'none' });
+    const W = this.stats(0);
+    return this.pane('aree', W.index == null ? 'vs obiettivo' : 'indice ' + W.index, AREA_KEYS.map(([k, n], i) => { const v = W.sc[k], bad = v != null && v < 60;
+      return h('div', { key: k, className: 'row', onClick: () => this.openDetail(AREA_OPEN(k, 0)), role: 'button', style: css('cursor:pointer;display:grid;grid-template-columns:78px 1fr 36px;gap:10px;align-items:center;font-size:11px;padding:2px 0') },
+        h('span', { style: { color: '#c9cdb0' } }, n),
+        h('div', { style: css(`height:6px;background:${P.row};border-radius:3px;overflow:hidden`) }, h(Grow, { w: (v || 0) + '%', delay: 150 + i * 90, style: { height: '100%', background: bad ? P.warn : P.acc } })),
+        h('span', { style: { color: v == null ? P.faint : bad ? P.warn : P.dim, textAlign: 'right' } }, v == null ? '—' : v + '%')); }), { flex: 'none' });
   }
   todayPane() {
-    const list = this.agendaFor(0);
-    return this.pane('oggi · dom 06', list.length + ' voci', list.map((e, i) => h('div', { key: i, style: st(`display:grid;grid-template-columns:46px 1fr;gap:10px;padding-bottom:8px;border-bottom:1px solid ${P.row}`, rise(i)) },
-      h('span', { style: css(`font-size:11px;color:${P.acc}`) }, e.time),
-      h('div', { style: css('display:flex;flex-direction:column;gap:2px') }, h('span', { style: css(`font-size:12.5px;color:${P.ink}`) }, e.title), h('span', { style: css(`font-size:10px;color:${P.mute}`) }, e.sub + ' · ' + e.tag.toLowerCase())))), { flex: 'none' });
+    const tk = todayKey(), ev = this.eventsOn(tk), tasks = this.tasksOn(tk), late = this.overdue(), s = this.state, nowM = new Date(s.now).getHours() * 60 + new Date(s.now).getMinutes();
+    const list = [...ev.map(e => ['e', e]), ...late.map(t => ['l', t]), ...tasks.map(t => ['t', t])];
+    return this.pane('oggi · ' + shortDay(tk), list.length + ' voci', !list.length ? this.empty('Giornata libera. Dimmi cosa vuoi fare.') : list.map(([kind, e], i) =>
+      h('div', { key: e.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: e.id }), role: 'button', style: st(`cursor:pointer;display:grid;grid-template-columns:46px 1fr;gap:10px;align-items:center;padding-bottom:8px;border-bottom:1px solid ${P.row}`, Object.assign(rise(i), { opacity: kind === 'e' && timeMin(e.time) < nowM ? .45 : 1 })) },
+        kind === 'e' ? h('span', { style: css(`font-size:11px;color:${P.acc}`) }, e.time) : h('div', null, this.box(e.done, () => this.toggleTask(e.id), 'Fatta')),
+        h('div', { style: css('display:flex;flex-direction:column;gap:2px;min-width:0') }, h('span', { style: st('font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: e.done ? P.mute : P.ink, textDecoration: e.done ? 'line-through' : 'none' }) }, e.title),
+          h('span', { style: st('font-size:10px', { color: kind === 'l' ? P.warn : P.mute }) }, kind === 'l' ? 'in ritardo · ' + relDay(e.date) : (e.area || '').toLowerCase())))), { flex: 'none' });
   }
   fieldPane(height) {
     const s = this.state;
     return this.pane('campo dati', 'live', h('div', { style: { position: 'relative', height, margin: '-12px -14px', borderRadius: 0 } }, h(Field, { key: 'field', count: 2000, theme: FIELD_THEME, state: CORE_ST[s.ph], calm: s.calm, links: [{ x: .3, y: .22, u: .45 }] }),
-      h('div', { style: css(`position:absolute;left:12px;top:12px;padding:4px 8px;border:1px solid ${P.acc};background:rgba(7,7,5,.7);font-size:9px;letter-spacing:.14em;color:${P.acc}`) }, 'GATE 0.85')), { flex: 'none' });
+      h('div', { style: css(`position:absolute;left:12px;top:12px;padding:4px 8px;border:1px solid ${P.acc};background:rgba(7,7,5,.7);font-size:9px;letter-spacing:.14em;color:${P.acc}`) }, arr(s.items).length + ' VOCI')), { flex: 'none' });
   }
   deskHome() {
     const s = this.state, ph = s.ph;
-    const coreS = Math.round(Math.max(300, Math.min(680, s.vh - 250, s.vw - 740)));
+    const coreS = Math.round(Math.max(300, Math.min(680, s.vh - 250, s.vw - 740))), nowM = new Date(s.now).getHours() * 60 + new Date(s.now).getMinutes(), nx = this.eventsOn(todayKey()).find(e => timeMin(e.time) > nowM);
     return h('div', { style: css('display:grid;grid-template-columns:310px minmax(0,1fr) 330px;gap:18px;padding:18px 22px 22px;min-height:0') },
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0') }, this.logPane(), this.weekPane(), this.areasPane()),
       h('div', { style: css('display:flex;flex-direction:column;align-items:center;min-height:0;position:relative') },
-        h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, h(Decode, { text: STAT[ph], dur: 450 })),
+        h('div', { style: css(`font-size:9px;letter-spacing:.26em;color:${P.mute};margin-top:6px`) }, h(Decode, { text: statLabel(ph), dur: 450 })),
         h('div', { style: css('position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%') },
           h('div', { onClick: () => this.startVoice(), role: 'button', 'aria-label': 'Parla con VEGA', style: { cursor: 'pointer', width: coreS, height: coreS, position: 'relative' } },
             this.beatEls(coreS * .7, coreS * .3 + 40, { top: coreS + 46 }),
             h(Core, { key: 'dhome', size: coreS, count: 1900, interactive: true, intro: true, onLink: this.linkFn || (this.linkFn = (k, v) => this.link(k, v)), send: s.sendN, beat: s.beat && s.beat.n, state: CORE_ST[ph !== 'idle' ? ph : (s.rph || 'idle')], calm: s.calm, pulse: s.pulse }),
-            h('div', { style: css(`position:absolute;left:-6%;top:14%;padding:5px 9px;border:1px solid ${P.dim};background:rgba(7,7,5,.6);font-size:9.5px;line-height:1.5;color:${P.ink}`) }, h('div', { style: css(LBL) }, 'stato'), STAT[ph].toLowerCase()),
-            h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${s.parsed.area.toLowerCase()}` : '→ priorità · deck 0.97'))),
+            h('div', { style: css(`position:absolute;left:-6%;top:14%;padding:5px 9px;border:1px solid ${P.dim};background:rgba(7,7,5,.6);font-size:9.5px;line-height:1.5;color:${P.ink}`) }, h('div', { style: css(LBL) }, 'stato'), statLabel(ph).toLowerCase()),
+            h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${(s.parsed.area || '').toLowerCase()}` : (nx ? `→ ${nx.time} · ${nx.title.toLowerCase()}` : `→ ${arr(s.items).length} voci`)))),
         h('div', { style: css('min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
           this.absorbEl(-(coreS * .5 + 60), 40),
           ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && this.lineOn() && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:balance;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
@@ -1281,17 +1398,18 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.todayPane(), this.fieldPane(200), this.pane('obiettivi', 'sett. 49', this.targetRows(), { flex: 'none' })));
   }
   deskCal() {
+    const s = this.state, d = fromKey(s.sel);
     return h('div', { style: css('display:grid;grid-template-columns:420px minmax(0,1fr);gap:18px;padding:18px 22px 22px;min-height:0') },
-      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0') },
-        this.pane('dicembre', 'sett. 49', [h('div', { key: 'w' }, this.weekStrip()), h('div', { key: 's', style: { margin: '0 -14px' } }, this.loadStream(170))], { flex: 'none' }),
-        this.fieldPane(220)),
-      this.pane('agenda', null, h('div', { style: { maxWidth: 720 } }, this.agendaList()), { flex: '1 1 0' }));
+      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') },
+        this.pane(MON[d.getMonth()] + ' ' + d.getFullYear(), 'sett. ' + isoWeek(d), [h('div', { key: 'w' }, this.weekStrip()), h('div', { key: 's', style: { margin: '0 -14px' } }, this.loadStream(150))], { flex: 'none' }),
+        this.habitsCard(), this.tasksCard()),
+      this.pane('agenda', relDay(s.sel), h('div', { style: { maxWidth: 720 } }, this.agendaList()), { flex: '1 1 0' }));
   }
   deskReview() {
-    return h('div', { style: css('display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:18px;padding:18px 22px 22px;min-height:0') },
-      this.pane('life index', '8 settimane', [h('div', { key: 'i' }, this.indexBlock(true)), h('div', { key: 's', style: { margin: '0 -14px' } }, this.indexStream(220)), h('div', { key: 'n' }, this.vegaNote())]),
-      this.pane('vs te stesso', 'S49 · S48', this.vsRows()),
-      this.pane('obiettivi', 'sett. 50', [h('div', { key: 't' }, this.targetRows()), h('div', { key: 'a', style: { marginTop: 8 } }, this.pane('aree', 'radar', [h(Radar, { key: 'r', areas: AREAS, prev: AREAS_PREV }), h('div', { key: 'k' }, this.radarKey())], { flex: 'none' })), h('div', { key: 'b', style: { marginTop: 'auto' } }, this.lockBtn())]));
+    return h('div', { style: css('display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);gap:18px;padding:18px 22px 22px;min-height:0') },
+      this.pane('indice', 'tocca per il dettaglio', [this.tapCard('i', () => this.openDetail({ t: 'index', w: 0 }), [h('div', { key: 'b' }, this.indexBlock(true)), h('div', { key: 't', style: { marginTop: 16 } }, this.indexTrend(170))], { padding: '12px 12px 8px', background: 'transparent', backdropFilter: 'none', WebkitBackdropFilter: 'none', border: 'none' }), h('div', { key: 'n' }, this.vegaNote())]),
+      this.pane('questa settimana', 'tocca una card', [this.metricGrid(), h('div', { key: 'v', style: { marginTop: 6 } }, this.vsRows())]),
+      this.pane('aree e abitudini', null, [this.radarCard(), this.habitsCard(), this.tasksCard()]));
   }
   deskSet() {
     return h('div', { style: css('display:grid;grid-template-columns:minmax(0,640px);justify-content:center;padding:18px 22px 22px;min-height:0;overflow:auto') },
@@ -1311,6 +1429,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         s.screen === 'set' && this.deskSet()),
       this.scanEl(72),
       this.introEl(),
+      this.detailEl(),
       this.fxLayer(),
       this.toastEl(86));
   }
@@ -1318,6 +1437,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const s = this.state;
     if (FB && !s.authReady) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep } });
     if (FB && !s.user && !s.offline) return this.renderLogin();
+    if (FB && s.user && !s.synced) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14 } }, h(Core, { key: 'sync', size: 180, count: 700, state: 'working', calm: s.calm }), h('span', { style: css(LBL + ';letter-spacing:.3em') }, h(Decode, { text: 'SINCRONIZZO' })));
     return s.desk ? this.renderDesk() : this.renderPhone(); }
   /* ───── Account, link badge, remote control ───── */
   deskOther() { return this.state.others.find(o => o.kind === 'desk'); }
@@ -1337,16 +1457,22 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
     const s = this.state, dk = this.deskOther(); if (!s.remoteOpen) return null;
     const close = () => this.setState({ remoteOpen: false });
     const SC = [['home', 'Nucleo'], ['cal', 'Agenda'], ['review', 'Review'], ['set', 'Impostazioni']];
+    const PN = [['Indice', { t: 'index', w: 0 }], ['Lavoro', { t: 'metric', k: 'deep', w: 0 }], ['Sonno', { t: 'metric', k: 'sleep', w: 0 }], ['Allenam.', { t: 'metric', k: 'workout', w: 0 }], ['Spese', { t: 'metric', k: 'spend', w: 0 }], ['Abitudini', { t: 'habits', w: 0 }], ['Attività', { t: 'tasks' }], ['Note', { t: 'notes' }]];
     const pad = this.pad || (this.pad = { down: false, x: 0, moved: 0 });
-    return h('div', { key: 'rs', style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 8, background: 'rgba(7,7,5,.55)', animation: 'rise .3s both' }, onClick: close },
-      h('div', { onClick: e => e.stopPropagation(), style: Object.assign({ position: 'absolute', left: 10, right: 10, bottom: 'calc(env(safe-area-inset-bottom) + 10px)', borderRadius: 16, border: `1px solid ${P.line2}`, padding: '16px 16px 18px', display: 'flex', flexDirection: 'column', gap: 14 }, this.glass('rgba(16,17,10,.82)')) },
+    const cell = (key, l, on, fn) => h('div', { key, onClick: fn, role: 'button', style: st('cursor:pointer;text-align:center;padding:12px 0;border-radius:9px;font-size:11px;letter-spacing:.04em;transition:all .2s;white-space:nowrap', { border: `1px solid ${on ? P.acc : P.line2}`, color: on ? P.hi : P.dim, background: on ? `rgba(${P.rgb},.1)` : 'transparent' }) }, l);
+    return h('div', { key: 'rs', style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 8, background: 'rgba(7,7,5,.55)', animation: 'fadein .3s backwards' }, onClick: close },
+      h('div', { onClick: e => e.stopPropagation(), style: Object.assign({ position: 'absolute', left: 10, right: 10, bottom: 'calc(env(safe-area-inset-bottom) + 10px)', maxHeight: 'calc(100% - env(safe-area-inset-top) - 30px)', overflowY: 'auto', borderRadius: 16, border: `1px solid ${P.line2}`, padding: '16px 16px 18px', display: 'flex', flexDirection: 'column', gap: 14, animation: 'sheetup .4s cubic-bezier(.2,.8,.2,1) backwards' }, this.glass('rgba(16,17,10,.86)')) },
         this.corners(P.acc),
         h('div', { style: css('display:flex;justify-content:space-between;align-items:center') },
           h('span', { style: css(LBL + ';color:' + P.acc) }, h(Decode, { text: 'TELECOMANDO · PC' })),
-          h('span', { onClick: close, role: 'button', 'aria-label': 'Chiudi', style: { cursor: 'pointer', fontSize: 16, color: P.dim, padding: '0 4px' } }, '×')),
+          h('span', { onClick: close, role: 'button', 'aria-label': 'Chiudi', style: { cursor: 'pointer', fontSize: 18, color: P.dim, padding: '0 4px' } }, '×')),
         !dk ? h('span', { style: { fontSize: 12, color: P.mute } }, 'Il PC non è collegato in questo momento.') : [
-          h('div', { key: 'g', style: css('display:grid;grid-template-columns:1fr 1fr;gap:6px') }, SC.map(([k, l]) => h('div', { key: k, onClick: () => { sfx('nav'); this.sendLive('nav', { to: dk.id, screen: k }); }, role: 'button', style: st('cursor:pointer;text-align:center;padding:13px 0;border-radius:9px;font-size:11.5px;letter-spacing:.06em;transition:all .2s', { border: `1px solid ${dk.screen === k ? P.acc : P.line2}`, color: dk.screen === k ? P.hi : P.dim, background: dk.screen === k ? `rgba(${P.rgb},.1)` : 'transparent' }) }, l))),
-          h('div', { key: 'p', style: { position: 'relative', height: 150, borderRadius: 12, border: `1px dashed ${P.line2}`, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 16, fontSize: 10.5, lineHeight: 1.6, color: P.mute, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' },
+          h('span', { key: 'l1', style: css(LBL) }, 'SEZIONE SUL PC'),
+          h('div', { key: 'g', style: css('display:grid;grid-template-columns:1fr 1fr;gap:6px') }, SC.map(([k, l]) => cell(k, l, dk.screen === k, () => { sfx('nav'); this.sendLive('nav', { to: dk.id, screen: k }); }))),
+          h('span', { key: 'l2', style: css(LBL) }, 'APRI UN PANNELLO SUL PC'),
+          h('div', { key: 'pn', style: css('display:grid;grid-template-columns:repeat(4,1fr);gap:6px') }, PN.map(([l, d]) => cell(l, l, false, () => { sfx('tap'); this.sendLive('detail', { to: dk.id, d }); this.flashToast('Aperto sul PC · ' + l); })),
+            h('div', { key: 'x', style: { gridColumn: '1 / -1' } }, cell('x', 'Chiudi il pannello sul PC', false, () => { sfx('click'); this.sendLive('detail', { to: dk.id, d: 0 }); }))),
+          h('div', { key: 'p', style: { position: 'relative', height: 120, borderRadius: 12, border: `1px dashed ${P.line2}`, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 16, fontSize: 10.5, lineHeight: 1.6, color: P.mute, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' },
             onPointerDown: e => { pad.down = true; pad.x = e.clientX; pad.moved = 0; },
             onPointerMove: e => { if (!pad.down) return; const dx = e.clientX - pad.x; pad.x = e.clientX; pad.moved += Math.abs(dx); this.link('spin', dx * .03); },
             onPointerUp: () => { if (pad.down && pad.moved < 8) { sfx('tap'); this.link('tap'); } pad.down = false; },
@@ -1429,6 +1555,403 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
       h(Decode, { text: 'LIFE OS · ONLINE', dur: 800, delay: 600, style: { fontSize: 9, letterSpacing: '.3em', color: P.dim } }));
   }
   lineOn() { const s = this.state; return ['listen', 'think', 'speak'].includes(s.ph) || (s.ph === 'idle' && (!!s.rph || Date.now() < (s.rUntil || 0)) && !!s.rtext) || s.now < s.lineUntil || Date.now() < s.lineUntil; }
+  eventsOn(k) { return arr(this.state.items).filter(it => it.tipo === 'Evento' && it.date === k).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')); }
+  tasksOn(k) { return arr(this.state.items).filter(it => it.tipo === 'Attività' && it.date === k); }
+  overdue() { const tk = todayKey(); return arr(this.state.items).filter(it => it.tipo === 'Attività' && !it.done && it.date && it.date < tk); }
+  stats(w) {
+    const s = this.state, tk = todayKey();
+    if (this.sc0 !== s.items || this.sc1 !== s.checks || this.sc2 !== s.habits || this.sc3 !== s.profile || this.sc4 !== tk) { this.scM = new Map(); this.sc0 = s.items; this.sc1 = s.checks; this.sc2 = s.habits; this.sc3 = s.profile; this.sc4 = tk; }
+    const ws = addDays(weekStart(new Date()), 7 * (w || 0)), key = dkey(ws); let v = this.scM.get(key);
+    if (!v) { v = weekStats(s, ws); this.scM.set(key, v); } return v;
+  }
+  addItem(it, quiet) {
+    const p = Object.assign({ id: uid(), ts: Date.now() }, it); delete p.fields;
+    if (p.tipo === 'Abitudine') { this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: p.title }] })); }
+    else this.setState(x => ({ items: [p, ...arr(x.items)] }));
+    if (!quiet) { sfx('save'); this.flashToast(cap1(p.title) + ' · ' + DEST[p.tipo]); }
+    return p;
+  }
+  updItem(id, patch) { this.setState(x => ({ items: arr(x.items).map(it => it.id === id ? Object.assign({}, it, patch) : it) })); }
+  delItem(id) { this.setState(x => ({ items: arr(x.items).filter(it => it.id !== id) })); sfx('click'); this.flashToast('Eliminato'); }
+  toggleTask(id) { const it = arr(this.state.items).find(i => i.id === id); if (!it) return; this.updItem(id, { done: !it.done }); sfx(it.done ? 'click' : 'save'); if (!it.done) this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }
+  toggleCheck(k, hid) {
+    if (k > todayKey()) return;
+    const c = Object.assign({}, this.state.checks || {}), day = Object.assign({}, c[k] || {});
+    if (day[hid]) delete day[hid]; else { day[hid] = true; sfx('save'); }
+    if (Object.keys(day).length) c[k] = day; else delete c[k];
+    this.setState({ checks: c });
+  }
+  /* Answers from your own data (used when no AI is connected). */
+  answer(text) {
+    const l = text.toLowerCase(), s = this.state, W = this.stats(0), P0 = this.stats(-1), pr = s.profile || {};
+    if (/spes|speso|soldi|budget|costat/.test(l)) {
+      const cats = {}; arr(s.items).filter(it => it.tipo === 'Spesa' && W.days.includes(it.date)).forEach(it => { cats[it.cat] = (cats[it.cat] || 0) + +it.amount; });
+      const top = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+      if (!W.S.spend) return 'Nessuna spesa registrata questa settimana.';
+      return `Questa settimana hai speso ${euro(W.S.spend)}${pr.budget ? ` su ${euro(pr.budget)} di budget` : ''}.` + (top ? ` Voce principale: ${top[0].toLowerCase()}, ${euro(top[1])}.` : '') + (P0.S.spend ? ` La settimana scorsa: ${euro(P0.S.spend)}.` : '');
+    }
+    if (/dorm|sonno/.test(l)) return W.sleepAvg == null ? 'Non hai ancora registrato il sonno questa settimana. Dimmi per esempio «ho dormito 7 ore».' : `Media sonno ${hrs(W.sleepAvg)} a notte${pr.sleep ? `, obiettivo ${hrs(pr.sleep)}` : ''}, su ${W.sleepD.filter(v => v != null).length} notti registrate.`;
+    if (/deep|concentr|studi|lavorat|focus/.test(l)) return `${hrs(W.S.deep)} di lavoro concentrato questa settimana${pr.deep ? ` su ${hrs(pr.deep)}` : ''}.` + (P0.S.deep ? ` La scorsa: ${hrs(P0.S.deep)}.` : '');
+    if (/allen|palestra|sport|corsa|workout/.test(l)) return `${W.S.work} ${W.S.work === 1 ? 'allenamento' : 'allenamenti'} questa settimana${pr.workouts ? ` su ${pr.workouts}` : ''}.`;
+    if (/abitudin/.test(l)) { const hb = arr(s.habits); if (!hb.length) return 'Non hai abitudini da seguire. Dimmi per esempio «leggere 20 minuti ogni sera».'; const best = hb.map(x => [x.name, streakOf(s, x.id)]).sort((a, b) => b[1] - a[1])[0]; return `Abitudini al ${W.sc.habits == null ? 0 : W.sc.habits}% questa settimana. Serie migliore: ${best[0].toLowerCase()}, ${best[1]} ${best[1] === 1 ? 'giorno' : 'giorni'}.`; }
+    const dayQ = /domani/.test(l) ? dkey(addDays(today0(), 1)) : /oggi|stasera|agenda|impegn|cosa ho|programma/.test(l) ? todayKey() : null;
+    if (dayQ) { const ev = this.eventsOn(dayQ), tk = this.tasksOn(dayQ).filter(t => !t.done); if (!ev.length && !tk.length) return `Niente in programma ${relDay(dayQ)}.`; return `${cap1(relDay(dayQ))}: ` + [...ev.map(e => `${e.time} ${e.title.toLowerCase()}`), ...tk.map(t => t.title.toLowerCase())].join(', ') + '.'; }
+    if (/settiman|come va|come sto|indice|andando|review/.test(l)) {
+      if (W.index == null) return 'Servono ancora dati: registra spese, sonno, lavoro e allenamenti e ti do un quadro.';
+      const sc = AREA_KEYS.filter(([k]) => W.sc[k] != null).map(([k, n]) => [n, W.sc[k]]).sort((a, b) => b[1] - a[1]);
+      return `Indice ${W.index}${P0.index != null ? ` (${W.index >= P0.index ? '+' : ''}${W.index - P0.index} sulla scorsa)` : ''}. Punto forte: ${sc[0][0].toLowerCase()}.` + (sc.length > 1 ? ` Da curare: ${sc[sc.length - 1][0].toLowerCase()}.` : '');
+    }
+    return 'Non ho ancora una risposta per questo. Prova: «quanto ho speso questa settimana?» o «cosa ho domani?».';
+  }
+  insight(w) {
+    const W = this.stats(w || 0), P0 = this.stats((w || 0) - 1), s = this.state;
+    if (!arr(s.items).length && !Object.keys(s.checks || {}).length) return 'Ancora nessun dato. Parla o scrivi a VEGA: «pranzo 12 euro», «ho dormito 7 ore», «2 ore di studio», «palestra fatta», «dentista venerdì alle 10».';
+    if (W.index == null) return 'Questa settimana non ci sono ancora dati misurabili.';
+    const sc = AREA_KEYS.filter(([k]) => W.sc[k] != null).map(([k, n]) => [k, n, W.sc[k]]).sort((a, b) => b[2] - a[2]);
+    const best = sc[0], worst = sc[sc.length - 1], tips = { deep: 'blocca due ore senza telefono domattina', sleep: 'schermi spenti 30 minuti prima di dormire', workout: 'fissa un allenamento in agenda adesso', spend: 'niente acquisti non necessari per due giorni', habits: 'parti dall’abitudine più facile, oggi' };
+    return `Indice ${W.index}${P0.index != null ? `, ${W.index >= P0.index ? '+' : ''}${W.index - P0.index} rispetto alla scorsa settimana` : ''}. Va bene: ${best[1].toLowerCase()} (${best[2]}%).` + (sc.length > 1 && worst[2] < 80 ? ` Da curare: ${worst[1].toLowerCase()} (${worst[2]}%). Consiglio: ${tips[worst[0]]}.` : '');
+  }
+  /* ───── detail panels (mirrored on the other device) ───── */
+  openDetail(d, remote) {
+    const it = d && d.t === 'item' ? arr(this.state.items).find(i => i.id === d.id) : null;
+    if (d && d.t === 'item' && !it) return;
+    if (!d && !this.state.detail) return;
+    sfx(d ? 'tap' : 'click');
+    this.setState({ detail: d || null, arm: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', draft: it ? Object.assign({}, it, { amount: it.amount != null ? fmtN(it.amount, 2) : '', value: it.value != null ? fmtN(it.value, 2) : '' }) : null });
+    if (!remote && this.state.mirror) this.sendLive('detail', { d: d || 0 });
+  }
+  /* change something inside the open panel (week, selected day) and mirror it */
+  setDetail(o) { const d = Object.assign({}, this.state.detail, o); this.setState({ detail: d }); if (this.state.mirror) this.sendLive('detail', { d }); }
+  onDetailLive(d) { const c = this.state.detail; if (d && c && d.t === c.t && d.k === c.k && d.id === c.id) this.setState({ detail: d }); else this.openDetail(d || null, true); }
+  addEntry(k, day) {
+    const q = this.state.qa || {}, v = num(q.v);
+    if (!(v > 0)) return this.flashToast('Scrivi un valore');
+    if (day > todayKey()) return this.flashToast('Non puoi registrare nel futuro');
+    if (k === 'spend') this.addItem({ tipo: 'Spesa', title: cap1((q.t || '').trim()) || q.c, amount: v, cat: q.c, area: 'Finanze', date: day, time: '' });
+    else this.addItem({ tipo: 'Misura', metric: k, value: k === 'workout' ? Math.round(v) : v, title: METRIC[k].label, date: day, time: '' });
+    this.setState(x => ({ qa: Object.assign({}, x.qa, { v: '', t: '' }), pulse: (x.pulse || 0) + 1 }));
+  }
+  addHabit(n) {
+    n = cap1((n || '').trim()); if (!n) return;
+    if (arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) return this.flashToast('C’è già');
+    this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }], qa: Object.assign({}, x.qa, { t: '' }) })); sfx('save');
+  }
+  delHabit(id) {
+    if (this.state.arm !== id) return this.setState({ arm: id });
+    this.setState(x => ({ habits: arr(x.habits).filter(hb => hb.id !== id), arm: null })); sfx('click');
+  }
+  saveDraft() {
+    const dr = Object.assign({}, this.state.draft); if (!dr.id) return;
+    dr.title = cap1((dr.title || '').trim()) || 'Senza titolo';
+    if (dr.tipo === 'Spesa') dr.amount = num(dr.amount); else delete dr.amount;
+    if (dr.tipo === 'Misura') dr.value = dr.metric === 'workout' ? Math.round(num(dr.value)) : num(dr.value); else delete dr.value;
+    if (dr.tipo === 'Evento' && !dr.time) dr.tipo = 'Attività';
+    if (dr.tipo === 'Attività') dr.done = !!dr.done; else delete dr.done;
+    if (dr.tipo !== 'Evento') dr.time = dr.tipo === 'Attività' ? (dr.time || '') : '';
+    if (dr.tipo === 'Attività' && dr.time) dr.tipo = 'Evento';
+    if (!dr.date) dr.date = todayKey();
+    this.setState(x => ({ items: arr(x.items).map(it => it.id === dr.id ? dr : it) })); sfx('save'); this.flashToast('Salvato');
+    this.openDetail((this.state.detail || {}).back || null);
+  }
+  delDraft() {
+    const d = this.state.detail; if (!d || d.t !== 'item') return;
+    if (this.state.arm !== d.id) return this.setState({ arm: d.id });
+    this.delItem(d.id); this.openDetail(d.back || null);
+  }
+  quickAdd(text, base, force) {
+    const t = (text || '').trim(); if (!t) return;
+    const p = parse(t, base); if (force && p.tipo !== 'Abitudine' && p.tipo !== 'Spesa' && p.tipo !== 'Misura') { p.tipo = force; if (force === 'Attività') p.done = false; if (force === 'Nota') { p.title = cap1(t); p.date = todayKey(); p.time = ''; } }
+    const it = this.addItem(p); this.setState(x => ({ pulse: (x.pulse || 0) + 1 }));
+    if (this.root && this.state.others.length) this.sendLive('save', { title: it.title });
+  }
+  fld(value, onChange, ph, extra, more) {
+    return h('input', Object.assign({ value: value == null ? '' : value, placeholder: ph, 'aria-label': ph, onChange: e => onChange(e.target.value), onClick: e => e.stopPropagation(),
+      style: Object.assign({ width: '100%', minWidth: 0, background: 'transparent', border: 'none', borderBottom: `1px solid ${P.line2}`, borderRadius: 0, outline: 'none', padding: '10px 2px', fontSize: IS_PHONE ? 16 : 13.5, fontFamily: 'inherit', color: P.hi, caretColor: P.acc, colorScheme: 'dark' }, extra) }, more));
+  }
+  btn(label, onClick, kind, extra) {
+    const pri = kind === 'pri', warn = kind === 'warn';
+    return h('div', { className: 'press', onClick: e => { e.stopPropagation(); onClick(); }, role: 'button', style: Object.assign({ cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none', textAlign: 'center', padding: '11px 14px', borderRadius: 9, fontSize: 10.5, letterSpacing: '.16em', fontWeight: 600, whiteSpace: 'nowrap', border: `1px solid ${warn ? P.warn : pri ? P.ink : P.line2}`, background: pri ? P.ink : 'transparent', color: pri ? P.bg : warn ? P.warn : P.dim, transition: 'all .2s' }, extra) }, label);
+  }
+  chip(label, on, onClick, key) {
+    return h('div', { key: key || label, className: 'press', onClick: e => { e.stopPropagation(); onClick(); }, role: 'button', 'aria-pressed': !!on, style: st('cursor:pointer;padding:8px 12px;border-radius:8px;font-size:11.5px;transition:all .2s;user-select:none', { border: `1px solid ${on ? P.acc : P.line2}`, background: on ? `rgba(${P.rgb},.12)` : 'transparent', color: on ? P.hi : P.dim }) }, label);
+  }
+  seg(opts, cur, pick) {
+    return h('div', { style: css(`display:grid;grid-template-columns:repeat(${opts.length},1fr);gap:4px;padding:4px;border:1px solid ${P.line2};border-radius:10px`) },
+      opts.map(([k, l]) => h('div', { key: k, onClick: e => { e.stopPropagation(); sfx('click'); pick(k); }, role: 'button', 'aria-pressed': cur === k, style: st('cursor:pointer;text-align:center;padding:9px 0;border-radius:7px;font-size:11px;transition:all .2s', { background: cur === k ? P.ink : 'transparent', color: cur === k ? P.bg : P.dim }) }, l)));
+  }
+  box(on, onClick, label) {
+    return h('div', { onClick: e => { e.stopPropagation(); onClick(); }, role: 'checkbox', 'aria-checked': !!on, 'aria-label': label, style: { cursor: 'pointer', flex: 'none', width: 20, height: 20, borderRadius: 6, boxSizing: 'border-box', border: `1.5px solid ${on ? P.acc : P.faint}`, background: on ? P.acc : 'transparent', color: P.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, boxShadow: on ? `0 0 10px rgba(${P.rgb},.5)` : 'none', transition: 'all .2s' } }, on ? '✓' : '');
+  }
+  stepper(key, label, unit, text, dec, inc) {
+    const sq = { cursor: 'pointer', width: 34, height: 34, borderRadius: 8, border: `1px solid ${P.line2}`, display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none', WebkitUserSelect: 'none', fontSize: 16, color: P.ink };
+    return h('div', { key, style: css(`display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:10px;border:1px solid ${P.line2}`) },
+      h('div', { style: css('display:flex;flex-direction:column;gap:2px;min-width:0') }, h('span', { style: css('font-size:12.5px;color:#c9cdb0') }, label), h('span', { style: css(`font-size:10px;color:${P.mute}`) }, unit)),
+      h('div', { style: css('display:flex;align-items:center;gap:8px;flex:none') },
+        h('div', { className: 'press', onClick: dec, style: sq, role: 'button', 'aria-label': 'Diminuisci ' + label }, '−'),
+        h('span', { style: css(`font:500 24px ${BIG};min-width:66px;text-align:center;color:${P.hi}`) }, text),
+        h('div', { className: 'press', onClick: inc, style: sq, role: 'button', 'aria-label': 'Aumenta ' + label }, '+')));
+  }
+  tapCard(key, onClick, kids, extra) {
+    return h('div', { key, className: 'tap', onClick: e => { e.stopPropagation(); onClick(); }, role: 'button', style: Object.assign({ position: 'relative', cursor: 'pointer', border: `1px solid ${P.line2}`, borderRadius: 10, WebkitTapHighlightColor: 'transparent' }, this.glass('rgba(207,224,106,.025)'), extra) }, kids, this.corners());
+  }
+  head(l, r, onR) { return h('div', { style: css('display:flex;justify-content:space-between;align-items:center;gap:8px') }, h('span', { style: css(LBL) }, l), r != null && h('span', { onClick: onR ? e => { e.stopPropagation(); onR(); } : undefined, role: onR ? 'button' : undefined, style: css(LBL + ';color:' + P.acc + (onR ? ';cursor:pointer;padding:4px 0' : '')) }, r)); }
+  empty(t) { return h('div', { style: css(`padding:14px 0;font-size:11.5px;line-height:1.6;color:${P.mute}`) }, t); }
+  /* Bar chart: every bar can be tapped. */
+  bars(o) {
+    const H = o.height || 130, raw = o.vals, vals = raw.map(v => v == null ? 0 : v), mx = Math.max(o.target || 0, ...vals) * 1.15 || 1, room = H - 38;
+    return h('div', { style: { position: 'relative', height: H, display: 'flex', alignItems: 'flex-end', gap: o.gap == null ? 6 : o.gap } },
+      o.target ? h('div', { 'aria-hidden': true, style: { position: 'absolute', left: 0, right: 0, bottom: 19 + o.target / mx * room, borderTop: `1px dashed ${P.mute}`, pointerEvents: 'none', zIndex: 1 } },
+        h('span', { style: { position: 'absolute', right: 0, top: -13, fontSize: 8, letterSpacing: '.16em', color: P.mute } }, 'OBIETTIVO')) : null,
+      vals.map((v, i) => {
+        const on = o.sel === i, bad = o.warn ? o.warn(raw[i]) : false, fut = o.future && o.future[i], c = bad ? P.warn : P.acc;
+        return h('div', { key: i, className: o.onSel ? 'bar' : undefined, onClick: o.onSel ? e => { e.stopPropagation(); sfx('click'); o.onSel(i); } : undefined, role: o.onSel ? 'button' : undefined, 'aria-label': `${(o.aria || o.labels)[i]}: ${raw[i] == null ? 'nessun dato' : o.fmt(v)}`,
+          style: { flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 4, cursor: o.onSel ? 'pointer' : 'default', opacity: fut ? .3 : 1, WebkitTapHighlightColor: 'transparent' } },
+          h('span', { style: { fontSize: 9, color: on ? P.hi : P.mute, whiteSpace: 'nowrap', height: 11 } }, raw[i] == null || (!v && fut) ? '' : o.fmt(v)),
+          h(Grow, { vertical: true, w: Math.max(v ? 3 : 1, v / mx * room) + 'px', delay: i * 45, style: { width: '100%', maxWidth: o.maxW || 34, borderRadius: 3, background: on ? c : bad ? 'rgba(255,138,102,.55)' : `rgba(${P.rgb},${o.sel == null ? .45 : .26})`, boxShadow: on ? `0 0 14px ${c}` : 'none' } }),
+          h('span', { style: { fontSize: 9, letterSpacing: '.06em', color: on ? P.acc : P.mute, whiteSpace: 'nowrap' } }, o.labels[i]));
+      }));
+  }
+  weekNav(w, onW) {
+    const ws = addDays(weekStart(new Date()), 7 * w), ar = (l, ok, fn, a) => h('div', { onClick: e => { e.stopPropagation(); if (ok) { sfx('click'); fn(); } }, role: 'button', 'aria-label': a, style: { cursor: ok ? 'pointer' : 'default', width: 38, height: 34, borderRadius: 8, border: `1px solid ${P.line2}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, color: ok ? P.ink : P.faint, opacity: ok ? 1 : .4, userSelect: 'none' } }, l);
+    return h('div', { style: css('display:flex;align-items:center;justify-content:space-between;gap:10px') },
+      ar('‹', true, () => onW(w - 1), 'Settimana precedente'),
+      h('div', { style: css('display:flex;flex-direction:column;align-items:center;gap:3px') }, h('span', { style: css(LBL) }, w === 0 ? 'QUESTA SETTIMANA' : w === -1 ? 'SETTIMANA SCORSA' : 'SETTIMANA ' + isoWeek(ws)), h('span', { style: css(`font-size:13px;color:${P.ink}`) }, weekLabel(ws))),
+      ar('›', w < 0, () => onW(w + 1), 'Settimana successiva'));
+  }
+  mval(k, W) { if (W.before && !W.tasks.length && !W.S.deep && !W.S.work && !W.S.spend && W.sleepAvg == null) return null; return { deep: W.S.deep, sleep: W.sleepAvg, workout: W.S.work, spend: W.S.spend }[k]; }
+  mtgt(k) { const pr = this.state.profile || {}; return { deep: +pr.deep, sleep: +pr.sleep, workout: +pr.workouts, spend: +pr.budget }[k] || 0; }
+  mfmt(k, v) { return v == null ? '—' : k === 'workout' ? String(v) : METRIC[k].fmt(v); }
+  areaText(k, W) {
+    const t = this.mtgt(k === 'workouts' ? 'workout' : k);
+    if (k === 'habits') { const n = arr(this.state.habits).length; return n ? `${W.hab.filter((_, i) => W.live[i]).reduce((a, b) => a + b, 0)} spunte su ${n * W.elapsed}` : 'nessuna abitudine'; }
+    if (k === 'sleep') return W.sleepAvg == null ? 'nessun dato' : `${hrs(W.sleepAvg)} di media / ${hrs(t)}`;
+    if (k === 'spend') return `${euro(W.S.spend)} / ${euro(t)}`;
+    if (k === 'workout') return `${W.S.work} / ${t}`;
+    return `${hrs(W.S.deep)} / ${hrs(t)}`;
+  }
+
+  /* ───── first start: short profile setup ───── */
+  finishSetup() {
+    const su = this.state.su || SU0();
+    const profile = { name: cap1(su.name.trim()), deep: su.deep, sleep: su.sleep, workouts: su.workouts, budget: su.budget, since: todayKey() };
+    sfx('save'); this.navN = (this.navN || 0) + 1;
+    this.setState({ profile, habits: su.habits.map(n => ({ id: uid(), name: n })), checks: {}, step: 0, su: SU0(), introOn: !RM });
+    if (!RM) this.later(() => this.setState({ introOn: false }), 2600);
+  }
+
+  /* ───── detail panels: sheet on the phone, window on the PC ───── */
+  detailEl() {
+    const s = this.state, d = s.detail; if (!d || s.screen === 'onb') return null;
+    const desk = s.desk, T = { metric: (METRIC[d.k] || {}).label, index: 'Indice settimanale', habits: 'Abitudini', item: 'Dettaglio', tasks: 'Attività', notes: 'Note', profile: 'Profilo e obiettivi' }[d.t] || '';
+    const both = s.mirror && s.others.length > 0 && s.cloudOk;
+    const panel = h('div', { key: 'dp' + d.t + (d.k || '') + (d.id || ''), onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': T,
+      style: Object.assign({ position: 'absolute', display: 'flex', flexDirection: 'column', border: `1px solid ${P.line2}`, overflow: 'hidden', color: P.ink },
+        desk ? { left: '50%', top: '50%', width: 'min(800px, 92vw)', maxHeight: '86vh', transform: 'translate(-50%,-50%)', borderRadius: 16, animation: 'modalin .42s cubic-bezier(.2,.8,.2,1) backwards' }
+          : { left: 0, right: 0, bottom: 0, maxHeight: 'calc(100% - env(safe-area-inset-top) - 26px)', borderRadius: '18px 18px 0 0', borderBottom: 'none', paddingBottom: 'env(safe-area-inset-bottom)', animation: 'sheetup .45s cubic-bezier(.2,.8,.2,1) backwards' },
+        this.glass('rgba(13,14,8,.92)')) },
+      this.corners(P.acc),
+      !desk && h('div', { 'aria-hidden': true, style: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, background: P.line2, marginTop: 8 } }),
+      h('div', { style: css(`position:relative;display:flex;align-items:center;gap:10px;padding:12px 16px 12px 18px;border-bottom:1px solid ${P.row}`) }, this.ticks(),
+        d.back && h('span', { onClick: () => this.openDetail(d.back), role: 'button', 'aria-label': 'Indietro', style: { cursor: 'pointer', fontSize: 18, color: P.dim, padding: '0 6px 0 0' } }, '‹'),
+        h('span', { style: css(LBL + ';color:' + P.acc + ';flex:1') }, h(Decode, { text: T.toUpperCase() })),
+        both && h('span', { title: 'Aperto anche sull’altro dispositivo', style: { fontSize: 8.5, letterSpacing: '.16em', color: P.mute, display: 'flex', alignItems: 'center', gap: 5 } }, h('span', { style: { width: 5, height: 5, borderRadius: 3, background: P.acc, boxShadow: `0 0 6px ${P.acc}` } }), s.desk ? 'ANCHE SUL TELEFONO' : 'ANCHE SUL PC'),
+        h('span', { onClick: () => this.openDetail(null), role: 'button', 'aria-label': 'Chiudi', style: { cursor: 'pointer', fontSize: 20, lineHeight: 1, color: P.dim, padding: '2px 4px' } }, '×')),
+      h('div', { style: { overflowY: 'auto', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain', padding: desk ? '18px 24px 24px' : '16px 18px 22px', display: 'flex', flexDirection: 'column', gap: 18 } }, this.detailBody(d)));
+    return h('div', { key: 'det', onClick: () => this.openDetail(null), style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 8, background: 'rgba(5,5,3,.62)', animation: 'fadein .3s backwards' } }, panel);
+  }
+  detailBody(d) {
+    if (d.t === 'metric' && METRIC[d.k]) return this.metricDetail(d);
+    if (d.t === 'index') return this.indexDetail(d);
+    if (d.t === 'habits') return this.habitsDetail(d);
+    if (d.t === 'item') return this.itemDetail(d);
+    if (d.t === 'tasks' || d.t === 'notes') return this.listDetail(d);
+    if (d.t === 'profile') return this.profileDetail();
+    return null;
+  }
+  metricDetail(d) {
+    const s = this.state, k = d.k, w = d.w || 0, W = this.stats(w), W0 = this.stats(w - 1), M = METRIC[k], tk = todayKey(), t = this.mtgt(k);
+    const ser = { deep: W.deep, sleep: W.sleepD, workout: W.workMin, spend: W.spend }[k];
+    const tDay = { deep: t / 7, sleep: t, workout: 0, spend: t / 7 }[k];
+    const v = this.mval(k, W), v0 = this.mval(k, W0), sel = d.sel == null ? null : d.sel, selKey = sel != null ? W.days[sel] : null;
+    const isK = it => k === 'spend' ? it.tipo === 'Spesa' : it.tipo === 'Misura' && it.metric === k;
+    const list = arr(s.items).filter(it => isK(it) && (selKey ? it.date === selKey : W.days.includes(it.date))).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
+    const vf = it => k === 'spend' ? euro(it.amount) : k === 'workout' ? it.value + ' min' : hrs(it.value);
+    const diff = v != null && v0 != null && (v || v0) ? v - v0 : null, better = diff == null ? null : k === 'spend' ? diff <= 0 : diff >= 0;
+    const status = t ? k === 'spend' ? (v > t ? `oltre il budget di ${euro(v - t)}` : `restano ${euro(t - (v || 0))}`) : k === 'sleep' ? (v == null ? '' : v >= t ? 'in linea con l’obiettivo' : `${fmtN((t - v) * 60, 0)} min sotto l’obiettivo`) : `${Math.round((v || 0) / t * 100)}% dell’obiettivo` : 'nessun obiettivo';
+    const trend = Array.from({ length: 8 }, (_, i) => this.stats(-7 + i)), tv = trend.map(x => this.mval(k, x));
+    const q = s.qa || {}, setQ = o => this.setState(x => ({ qa: Object.assign({}, x.qa, o) }));
+    const dayK = selKey ? selKey : w === 0 ? tk : W.days[6];
+    const cats = {}; if (k === 'spend') arr(s.items).filter(it => it.tipo === 'Spesa' && (selKey ? it.date === selKey : W.days.includes(it.date))).forEach(it => { cats[it.cat || 'Altro'] = (cats[it.cat || 'Altro'] || 0) + +it.amount; });
+    const catL = Object.entries(cats).sort((a, b) => b[1] - a[1]), catMx = catL.length ? catL[0][1] : 1;
+    const stat = (l, val, sub, c) => h('div', { style: css('display:flex;flex-direction:column;gap:3px;min-width:0') }, h('span', { style: css(LBL) }, l), h('span', { style: st(`font:500 30px/1 ${BIG}`, { color: c || P.hi }) }, val), sub && h('span', { style: css(`font-size:10px;color:${P.mute}`) }, sub));
+    return [
+      h('div', { key: 'wn' }, this.weekNav(w, nw => this.setDetail({ w: nw, sel: null }))),
+      h('div', { key: 'sum', style: css('display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px') },
+        stat(k === 'sleep' ? 'MEDIA' : k === 'workout' ? 'SESSIONI' : 'TOTALE', this.mfmt(k, v), status, k === 'spend' && t && v > t ? P.warn : null),
+        stat('OBIETTIVO', t ? this.mfmt(k, t) : '—', k === 'sleep' ? 'a notte' : 'a settimana'),
+        stat('SETT. PRIMA', this.mfmt(k, v0), diff == null ? '' : (better ? '▲ ' : '▼ ') + (k === 'workout' ? Math.abs(diff) : k === 'spend' ? euro(Math.abs(diff)) : hrs(Math.abs(diff))), diff == null ? P.dim : better ? P.acc : P.warn)),
+      h('div', { key: 'b' }, this.head(selKey ? longDay(selKey).toUpperCase() : 'GIORNO PER GIORNO · TOCCA UNA BARRA', selKey ? 'SETTIMANA ×' : null, () => this.setDetail({ sel: null })),
+        h('div', { style: { marginTop: 10 } }, this.bars({ vals: ser, labels: W.days.map(x => DOW[fromKey(x).getDay()].slice(0, 2)), aria: W.days.map(longDay), fmt: k === 'workout' ? x => x + "'" : k === 'spend' ? x => '€' + fmtN(x, 0) : x => fmtN(x), target: tDay, sel, onSel: i => this.setDetail({ sel: sel === i ? null : i }), future: W.days.map(x => x > tk), warn: x => x != null && (k === 'spend' ? x > tDay * 1.5 && tDay > 0 : k === 'sleep' ? x > 0 && x < t * .9 : false), height: 150 }))),
+      k === 'spend' && catL.length > 0 && h('div', { key: 'cat', style: css('display:flex;flex-direction:column;gap:8px') }, this.head('CATEGORIE'),
+        catL.map(([c, a], i) => h('div', { key: c, style: css('display:grid;grid-template-columns:88px 1fr 70px;gap:10px;align-items:center;font-size:11.5px') }, h('span', { style: { color: '#c9cdb0' } }, c),
+          h('div', { style: css(`height:6px;background:${P.row};border-radius:3px;overflow:hidden`) }, h(Grow, { w: a / catMx * 100 + '%', delay: i * 70, style: { height: '100%', background: P.acc } })), h('span', { style: { textAlign: 'right', color: P.hi } }, euro(a))))),
+      h('div', { key: 'add', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px', border: `1px solid ${P.line2}`, borderRadius: 10 }, this.glass('rgba(207,224,106,.03)')) },
+        this.head('AGGIUNGI · ' + relDay(dayK).toUpperCase()),
+        h('div', { style: css('display:flex;gap:10px;align-items:flex-end') },
+          this.fld(q.v, v => setQ({ v }), M.ph, { flex: k === 'spend' ? '0 0 110px' : 1 }, { inputMode: 'decimal', enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') this.addEntry(k, dayK); } }),
+          k === 'spend' && this.fld(q.t, t2 => setQ({ t: t2 }), 'Cosa? (es. pranzo)', { flex: 1 }, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') this.addEntry(k, dayK); } }),
+          this.btn('AGGIUNGI', () => this.addEntry(k, dayK), 'pri')),
+        k === 'spend' && h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, CATS.map(c => this.chip(c, q.c === c, () => setQ({ c }))))),
+      h('div', { key: 'l', style: css('display:flex;flex-direction:column') }, this.head(`VOCI · ${list.length}`),
+        !list.length ? this.empty(selKey ? 'Niente registrato in questo giorno.' : 'Niente registrato in questa settimana.') :
+          list.map((it, i) => h('div', { key: it.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: it.id, back: d }), role: 'button', style: st(`cursor:pointer;display:grid;grid-template-columns:74px 1fr auto 28px;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid ${P.row};font-size:12px`, rise(Math.min(i, 8))) },
+            h('span', { style: { color: P.mute, fontSize: 10.5 } }, relDay(it.date)),
+            h('span', { style: { color: P.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, k === 'spend' ? it.title + (it.cat ? ' · ' + it.cat.toLowerCase() : '') : it.title),
+            h('span', { style: { color: P.hi } }, vf(it)),
+            h('span', { onClick: e => { e.stopPropagation(); this.delItem(it.id); }, role: 'button', 'aria-label': 'Elimina', style: { cursor: 'pointer', textAlign: 'center', color: P.faint, fontSize: 15 } }, '×')))),
+      h('div', { key: 'tr', style: css('display:flex;flex-direction:column;gap:10px') }, this.head('ULTIME 8 SETTIMANE · TOCCA PER APRIRE'),
+        this.bars({ vals: tv, labels: trend.map(x => 'S' + isoWeek(x.ws)), fmt: x => k === 'spend' ? '€' + fmtN(x, 0) : k === 'workout' ? String(x) : fmtN(x), target: t, sel: w >= -7 ? 7 + w : null, onSel: i => this.setDetail({ w: i - 7, sel: null }), warn: x => x != null && k === 'spend' && t > 0 && x > t, height: 120, maxW: 40 })),
+    ];
+  }
+  indexDetail(d) {
+    const w = d.w || 0, W = this.stats(w), W0 = this.stats(w - 1), trend = Array.from({ length: 8 }, (_, i) => this.stats(-7 + i));
+    const areas = AREA_KEYS.map(([k, n]) => [n, W.sc[k] == null ? 0 : W.sc[k], W.sc[k] != null && W.sc[k] < 60]), prev = AREA_KEYS.map(([k]) => W0.sc[k] || 0);
+    const dl = W.index != null && W0.index != null ? W.index - W0.index : null;
+    return [
+      h('div', { key: 'wn' }, this.weekNav(w, nw => this.setDetail({ w: nw }))),
+      h('div', { key: 'big', style: css('display:flex;align-items:flex-end;justify-content:space-between;gap:12px') },
+        h('div', { style: css('display:flex;flex-direction:column;gap:4px') }, h('span', { style: css(LBL) }, 'INDICE · SU 100'), W.index == null ? h('span', { style: css(`font:500 72px/1 ${BIG};color:${P.faint}`) }, '—') : h(CountUp, { key: 'cu' + w, value: W.index, style: st(`font:500 72px/1 ${BIG};color:${P.hi}`) })),
+        dl != null && h('span', { style: st('font-size:12px;padding-bottom:10px', { color: dl >= 0 ? P.acc : P.warn }) }, `${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} sulla settimana prima`)),
+      h('div', { key: 'n' }, this.vegaNote(this.insight(w))),
+      h('div', { key: 'r' }, h(Radar, { key: 'rd' + w, areas, prev }), this.radarKey()),
+      h('div', { key: 'a', style: css('display:flex;flex-direction:column') }, this.head('AREE · TOCCA PER IL DETTAGLIO'),
+        AREA_KEYS.map(([k, n], i) => { const v = W.sc[k], bad = v != null && v < 60;
+          return h('div', { key: k, className: 'row', onClick: () => this.openDetail(AREA_OPEN(k, w, d)), role: 'button', style: st(`cursor:pointer;display:grid;grid-template-columns:96px 1fr 44px 14px;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid ${P.row};font-size:12px`, rise(i)) },
+            h('div', { style: css('display:flex;flex-direction:column;gap:2px') }, h('span', { style: { color: P.ink } }, n), h('span', { style: { color: P.mute, fontSize: 9.5 } }, this.areaText(k, W))),
+            h('div', { style: css(`height:6px;background:${P.row};border-radius:3px;overflow:hidden`) }, h(Grow, { w: (v || 0) + '%', delay: 120 + i * 80, style: { height: '100%', background: bad ? P.warn : P.acc } })),
+            h('span', { style: { textAlign: 'right', color: v == null ? P.faint : bad ? P.warn : P.hi } }, v == null ? '—' : v + '%'), h('span', { style: { color: P.faint } }, '›')); })),
+      h('div', { key: 't', style: css('display:flex;flex-direction:column;gap:10px') }, this.head('ULTIME 8 SETTIMANE'),
+        this.bars({ vals: trend.map(x => x.index), labels: trend.map(x => 'S' + isoWeek(x.ws)), fmt: x => String(Math.round(x)), sel: w >= -7 ? 7 + w : null, onSel: i => this.setDetail({ w: i - 7 }), height: 120, maxW: 40 })),
+      h('span', { key: 'how', style: css(`font-size:10.5px;line-height:1.6;color:${P.mute}`) }, 'Come si calcola: ogni area vale da 0 a 100 rispetto al tuo obiettivo, in proporzione ai giorni già passati della settimana. L’indice è la media delle aree che hanno dati.'),
+    ];
+  }
+  habitsDetail(d) {
+    const s = this.state, w = d.w || 0, W = this.stats(w), hb = arr(s.habits), tk = todayKey(), q = s.qa || {};
+    const best = hb.map(x => [x, streakOf(s, x.id)]).sort((a, b) => b[1] - a[1])[0];
+    return [
+      h('div', { key: 'wn' }, this.weekNav(w, nw => this.setDetail({ w: nw }))),
+      h('div', { key: 'sum', style: css('display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px') },
+        ...[['COMPLETATE', W.sc.habits == null ? '—' : W.sc.habits + '%'], ['OGGI', hb.length ? `${hb.filter(x => (s.checks || {})[tk] && s.checks[tk][x.id]).length}/${hb.length}` : '—'], ['SERIE MIGLIORE', best && best[1] ? best[1] + 'g' : '—']].map(([l, v]) =>
+          h('div', { key: l, style: css('display:flex;flex-direction:column;gap:3px') }, h('span', { style: css(LBL) }, l), h('span', { style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, v)))),
+      !hb.length ? h('div', { key: 'e' }, this.empty('Nessuna abitudine. Aggiungine una qui sotto o dillo a VEGA: «meditare ogni mattina».')) :
+        h('div', { key: 'g', style: css('display:flex;flex-direction:column') },
+          h('div', { style: css(`display:grid;grid-template-columns:minmax(0,1fr) repeat(7,26px) 26px;gap:5px;align-items:end;padding-bottom:8px;border-bottom:1px solid ${P.line}`) }, h('span', { style: css(LBL) }, 'TOCCA PER SPUNTARE'),
+            W.days.map(x => h('span', { key: x, style: st('font-size:8.5px;text-align:center;line-height:1.3', { color: x === tk ? P.acc : P.mute }) }, DOW[fromKey(x).getDay()].slice(0, 1), h('br'), fromKey(x).getDate())), h('span')),
+          hb.map((x, i) => h('div', { key: x.id, style: st(`display:grid;grid-template-columns:minmax(0,1fr) repeat(7,26px) 26px;gap:5px;align-items:center;padding:10px 0;border-bottom:1px solid ${P.row}`, rise(i)) },
+            h('div', { style: css('display:flex;flex-direction:column;gap:2px;min-width:0') }, h('span', { style: css(`font-size:12px;color:${P.ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`) }, x.name), h('span', { style: css(`font-size:9.5px;color:${P.mute}`) }, `serie ${streakOf(s, x.id)} ${streakOf(s, x.id) === 1 ? 'giorno' : 'giorni'}`)),
+            W.days.map(k => { const on = !!((s.checks || {})[k] && s.checks[k][x.id]), fut = k > tk;
+              return h('div', { key: k, onClick: e => { e.stopPropagation(); if (!fut) this.toggleCheck(k, x.id); }, role: 'checkbox', 'aria-checked': on, 'aria-label': `${x.name} ${longDay(k)}`, style: { cursor: fut ? 'default' : 'pointer', width: 26, height: 26, borderRadius: 7, boxSizing: 'border-box', border: `1.5px solid ${on ? P.acc : fut ? P.row : P.line2}`, background: on ? P.acc : 'transparent', boxShadow: on ? `0 0 8px rgba(${P.rgb},.45)` : 'none', opacity: fut ? .4 : 1, color: P.bg, fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all .2s' } }, on ? '✓' : ''); }),
+            h('span', { onClick: e => { e.stopPropagation(); this.delHabit(x.id); }, role: 'button', 'aria-label': 'Elimina ' + x.name, style: { cursor: 'pointer', textAlign: 'center', fontSize: s.arm === x.id ? 9 : 15, color: s.arm === x.id ? P.warn : P.faint, fontWeight: s.arm === x.id ? 600 : 400 } }, s.arm === x.id ? 'OK?' : '×')))),
+      h('div', { key: 'add', style: css('display:flex;flex-direction:column;gap:10px') }, this.head('NUOVA ABITUDINE'),
+        h('div', { style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(q.t, t => this.setState(x => ({ qa: Object.assign({}, x.qa, { t }) })), 'Es. leggere 20 minuti', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') this.addHabit(q.t); } }), this.btn('AGGIUNGI', () => this.addHabit(q.t), 'pri')),
+        h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, HABIT_SUGGEST.filter(n => !hb.some(x => x.name.toLowerCase() === n.toLowerCase())).map(n => this.chip('+ ' + n, false, () => this.addHabit(n), n)))),
+    ];
+  }
+  itemDetail(d) {
+    const s = this.state, it = arr(s.items).find(i => i.id === d.id), dr = s.draft;
+    if (!it || !dr) return [h('span', { key: 'x', style: { color: P.mute, fontSize: 12 } }, 'Questa voce non esiste più.')];
+    const set = o => this.setState(x => ({ draft: Object.assign({}, x.draft, o) }));
+    const row = (l, kid, key) => h('div', { key: key || l, style: css('display:flex;flex-direction:column;gap:6px') }, h('span', { style: css(LBL) }, l), kid);
+    const dt = (type, v, on, l) => h('input', { type, value: v || '', 'aria-label': l, onChange: e => on(e.target.value), onClick: e => e.stopPropagation(), style: { background: 'transparent', border: 'none', borderBottom: `1px solid ${P.line2}`, outline: 'none', padding: '9px 2px', fontSize: IS_PHONE ? 16 : 13.5, fontFamily: 'inherit', color: P.hi, colorScheme: 'dark', width: '100%', minWidth: 0 } });
+    const plan = ['Evento', 'Attività', 'Nota'].includes(dr.tipo);
+    return [
+      h('div', { key: 'tp', style: css('display:flex;justify-content:space-between;align-items:center;gap:10px') }, h('span', { style: css(`font:500 30px/1.05 ${BIG};color:${P.hi};min-width:0`) }, dr.tipo === 'Misura' ? METRIC[dr.metric].label : dr.tipo), h('span', { style: css(LBL) }, 'registrato ' + relDay(dkey(new Date(it.ts || Date.now()))))),
+      plan && row('TIPO', this.seg([['Evento', 'Evento'], ['Attività', 'Attività'], ['Nota', 'Nota']], dr.tipo, k => set({ tipo: k, time: k === 'Evento' ? (dr.time || '09:00') : dr.time }))),
+      dr.tipo !== 'Misura' && row(dr.tipo === 'Nota' ? 'TESTO' : 'TITOLO', this.fld(dr.title, v => set({ title: v }), 'Titolo')),
+      h('div', { key: 'dt', style: css('display:grid;grid-template-columns:1fr 1fr;gap:14px') }, row('GIORNO', dt('date', dr.date, v => set({ date: v }), 'Giorno'), 'g'), (dr.tipo === 'Evento' || dr.tipo === 'Attività') && row('ORA', dt('time', dr.time, v => set({ time: v }), 'Ora'), 'o')),
+      dr.tipo === 'Spesa' && row('IMPORTO €', this.fld(dr.amount, v => set({ amount: v }), 'Importo', null, { inputMode: 'decimal' })),
+      dr.tipo === 'Spesa' && row('CATEGORIA', h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, CATS.map(c => this.chip(c, dr.cat === c, () => set({ cat: c }))))),
+      dr.tipo === 'Misura' && row(dr.metric === 'workout' ? 'MINUTI' : 'ORE', this.fld(dr.value, v => set({ value: v }), 'Valore', null, { inputMode: 'decimal' })),
+      dr.tipo === 'Attività' && h('div', { key: 'dn', onClick: () => set({ done: !dr.done }), role: 'button', style: css('cursor:pointer;display:flex;gap:10px;align-items:center;font-size:12.5px') }, this.box(dr.done, () => set({ done: !dr.done }), 'Fatta'), h('span', { style: { color: dr.done ? P.acc : P.ink } }, dr.done ? 'Fatta' : 'Da fare')),
+      plan && row('AREA', h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, ['Lavoro', 'Salute', 'Casa', 'Finanze', 'Crescita', 'Personale'].map(a => this.chip(a, dr.area === a, () => set({ area: a }))))),
+      h('div', { key: 'bt', style: css('display:flex;gap:8px;margin-top:4px') }, this.btn(s.arm === dr.id ? 'TOCCA DI NUOVO' : 'ELIMINA', () => this.delDraft(), 'warn', { flex: '0 0 auto' }), this.btn('SALVA', () => this.saveDraft(), 'pri', { flex: 1 })),
+    ];
+  }
+  listDetail(d) {
+    const s = this.state, f = (s.find || '').toLowerCase().trim(), tk = todayKey(), q = s.qa || {}, notes = d.t === 'notes';
+    const all = arr(s.items).filter(it => it.tipo === (notes ? 'Nota' : 'Attività') && (!f || (it.title || '').toLowerCase().includes(f)));
+    const row = (it, i) => h('div', { key: it.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: it.id, back: d }), role: 'button', style: st(`cursor:pointer;display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid ${P.row}`, rise(Math.min(i, 8))) },
+      !notes && this.box(it.done, () => this.toggleTask(it.id), 'Fatta'),
+      h('span', { style: st('flex:1;min-width:0;font-size:12.5px;line-height:1.5', { color: it.done ? P.mute : P.ink, textDecoration: it.done ? 'line-through' : 'none', whiteSpace: notes ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }, it.title),
+      h('span', { style: st('font-size:10px;white-space:nowrap', { color: !notes && !it.done && it.date < tk ? P.warn : P.mute }) }, relDay(it.date) + (it.time ? ' · ' + it.time : '')));
+    const grp = (l, list) => list.length > 0 && h('div', { key: l, style: css('display:flex;flex-direction:column') }, this.head(l + ' · ' + list.length), list.map(row));
+    const by = (a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || '');
+    const add = () => { if ((q.t || '').trim()) { this.quickAdd(q.t, tk, notes ? 'Nota' : 'Attività'); this.setState(x => ({ qa: Object.assign({}, x.qa, { t: '' }) })); } };
+    return [
+      h('div', { key: 'add', style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(q.t, t => this.setState(x => ({ qa: Object.assign({}, x.qa, { t }) })), notes ? 'Nuova nota…' : 'Nuova attività (es. chiamare Marco domani)', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') add(); } }), this.btn('AGGIUNGI', add, 'pri')),
+      h('div', { key: 'f' }, this.fld(s.find, v => this.setState({ find: v }), 'Cerca…', { fontSize: IS_PHONE ? 16 : 12, color: P.ink })),
+      ...(notes ? [grp('NOTE', all.sort((a, b) => (b.ts || 0) - (a.ts || 0)))] : [
+        grp('IN RITARDO', all.filter(it => !it.done && it.date < tk).sort(by)),
+        grp('OGGI', all.filter(it => !it.done && it.date === tk).sort(by)),
+        grp('PROSSIME', all.filter(it => !it.done && it.date > tk).sort(by)),
+        grp('FATTE', all.filter(it => it.done).sort((a, b) => by(b, a)).slice(0, 30))]),
+      !all.length && h('div', { key: 'e' }, this.empty(f ? 'Nessun risultato.' : notes ? 'Nessuna nota. Scrivi «idea: …» a VEGA o aggiungine una qui.' : 'Nessuna attività.')),
+    ];
+  }
+  profileDetail() {
+    const s = this.state, pr = s.profile || {}, set = o => this.setState(x => ({ profile: Object.assign({}, x.profile, o) }));
+    return [
+      h('div', { key: 'n', style: css('display:flex;flex-direction:column;gap:6px') }, h('span', { style: css(LBL) }, 'NOME'), this.fld(pr.name, v => set({ name: v }), 'Il tuo nome', { fontSize: 20 })),
+      h('div', { key: 'g', style: css('display:flex;flex-direction:column;gap:6px') }, h('span', { style: css(LBL) }, 'OBIETTIVI SETTIMANALI'),
+        TGT.map(([k, l, u, d, mn, mx, f]) => this.stepper(k, l, u, f(+pr[k] || 0), () => set({ [k]: Math.max(mn, Math.round(((+pr[k] || 0) - d) * 10) / 10) }), () => set({ [k]: Math.min(mx, Math.round(((+pr[k] || 0) + d) * 10) / 10) })))),
+      h('div', { key: 'h' }, this.btn('GESTISCI LE ABITUDINI ›', () => this.openDetail({ t: 'habits', w: 0, back: { t: 'profile' } }), null, { width: '100%' })),
+      pr.since && h('span', { key: 's', style: css(`font-size:10.5px;color:${P.mute}`) }, 'Con VEGA dal ' + longDay(pr.since) + '. Le modifiche si salvano subito, anche sull’altro dispositivo.'),
+    ];
+  }
+
+  /* ───── agenda ───── */
+  weekDays() { const ws = weekStart(fromKey(this.state.sel)); return Array.from({ length: 7 }, (_, i) => dkey(addDays(ws, i))); }
+  indexTrend(height) {
+    const tr = Array.from({ length: 8 }, (_, i) => this.stats(-7 + i));
+    return this.bars({ vals: tr.map(x => x.index), labels: tr.map(x => 'S' + isoWeek(x.ws)), fmt: x => String(Math.round(x)), sel: 7, height, maxW: 30, gap: 8 });
+  }
+  metricCard(k) {
+    const W = this.stats(0), M = METRIC[k], v = this.mval(k, W), t = this.mtgt(k);
+    const ser = { deep: W.deep, sleep: W.sleepD.map(x => x || 0), workout: W.work, spend: W.spend }[k], mx = Math.max(...ser) || 1, ti = W.days.indexOf(todayKey());
+    const bad = (k === 'spend' && t && v > t) || (k === 'sleep' && v != null && t && v < t * .9), pct = v == null || !t ? 0 : Math.min(100, v / t * 100);
+    return this.tapCard(k, () => this.openDetail({ t: 'metric', k, w: 0 }), [
+      h('span', { key: 'l', style: css(LBL) }, M.short),
+      h('div', { key: 'v', style: css('display:flex;align-items:baseline;gap:5px;flex-wrap:wrap') }, h('span', { style: st(`font:500 30px/1 ${BIG}`, { color: bad ? P.warn : P.hi }) }, this.mfmt(k, v)), t ? h('span', { style: css(`font-size:10px;color:${P.mute}`) }, '/ ' + this.mfmt(k, t)) : null),
+      h('div', { key: 's', 'aria-hidden': true, style: css('display:flex;align-items:flex-end;gap:3px;height:28px') }, ser.map((x, i) => h('div', { key: i, style: { flex: 1, height: Math.max(2, x / mx * 28), borderRadius: 1.5, background: i === ti ? P.acc : `rgba(${P.rgb},${x ? .4 : .12})`, transition: 'height .6s' } }))),
+      h('div', { key: 'p', style: css(`height:2px;background:${P.row};position:relative`) }, h(Grow, { w: pct + '%', delay: 150, style: { position: 'absolute', left: 0, top: 0, height: 2, background: bad ? P.warn : P.acc, boxShadow: `0 0 6px ${bad ? P.warn : P.acc}` } })),
+    ], { display: 'flex', flexDirection: 'column', gap: 9, padding: '12px 13px 12px', minWidth: 0 });
+  }
+  metricGrid() { return h('div', { key: 'mg', style: css('display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px') }, ['deep', 'sleep', 'workout', 'spend'].map(k => this.metricCard(k))); }
+  radarCard() {
+    const W = this.stats(0), W0 = this.stats(-1);
+    return this.tapCard('rad', () => this.openDetail({ t: 'index', w: 0 }), [h('div', { key: 'l', style: css(LBL + ';padding:0 12px') }, 'AREE · TOCCA PER IL DETTAGLIO'), h('div', { key: 'r', style: { padding: '6px 12px 14px' } }, h(Radar, { areas: AREA_KEYS.map(([k, n]) => [n, W.sc[k] || 0, W.sc[k] != null && W.sc[k] < 60]), prev: AREA_KEYS.map(([k]) => W0.sc[k] || 0) }), this.radarKey())], { padding: '10px 0 0' });
+  }
+  habitsCard() {
+    const s = this.state, hb = arr(s.habits), tk = todayKey(), c = s.checks || {};
+    return this.tapCard('hab', () => this.openDetail({ t: 'habits', w: 0 }), [
+      h('div', { key: 'h' }, this.head('ABITUDINI · OGGI', hb.length ? `${hb.filter(x => c[tk] && c[tk][x.id]).length}/${hb.length}` : null)),
+      !hb.length ? h('div', { key: 'e' }, this.empty('Nessuna abitudine. Tocca per aggiungerne.')) :
+        h('div', { key: 'l', style: css('display:flex;flex-direction:column;gap:2px') }, hb.map(x => { const on = !!(c[tk] && c[tk][x.id]), n = streakOf(s, x.id);
+          return h('div', { key: x.id, style: css('display:flex;gap:10px;align-items:center;padding:6px 0;font-size:12px') }, this.box(on, () => this.toggleCheck(tk, x.id), x.name), h('span', { style: st('flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', { color: on ? P.hi : P.ink }) }, x.name), n > 0 && h('span', { style: css(`font-size:9.5px;color:${P.acc}`) }, n + 'g')); })),
+    ], { display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px' });
+  }
+  tasksCard() {
+    const s = this.state, tk = todayKey(), open = arr(s.items).filter(it => it.tipo === 'Attività' && !it.done && it.date <= tk).sort((a, b) => a.date.localeCompare(b.date)), notes = arr(s.items).filter(it => it.tipo === 'Nota');
+    return h('div', { key: 'tn', style: css('display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px') },
+      this.tapCard('tk', () => this.openDetail({ t: 'tasks' }), [h('span', { key: 'l', style: css(LBL) }, 'DA FARE'), h('span', { key: 'v', style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, String(open.length)), h('span', { key: 's', style: css(`font-size:10.5px;line-height:1.5;color:${P.mute};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`) }, open[0] ? open[0].title : 'tutto fatto')], { display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 13px', minWidth: 0 }),
+      this.tapCard('nt', () => this.openDetail({ t: 'notes' }), [h('span', { key: 'l', style: css(LBL) }, 'NOTE'), h('span', { key: 'v', style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, String(notes.length)), h('span', { key: 's', style: css(`font-size:10.5px;line-height:1.5;color:${P.mute};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`) }, notes.length ? notes.sort((a, b) => (b.ts || 0) - (a.ts || 0))[0].title : 'nessuna nota')], { display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 13px', minWidth: 0 }));
+  }
+  ready() { const s = this.state; return !FB || s.offline || (!!s.user && s.synced); }
+  fromRemote(v) {
+    const o = {};
+    SHARED.forEach(k => { o[k] = k === 'items' || k === 'habits' ? arr(v[k]) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
+    return o;
+  }
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
