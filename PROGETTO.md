@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 21 → 22) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-18` → `vega-19`).
+1. Aumentare `var V` nel loader di `index.html` (es. 22 → 23) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-19` → `vega-20`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -83,6 +83,11 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - **Senza chiave, quota finita o errore:** risposte locali (`answer()`) e riconoscimento frasi (`parse()`).
 - **In futuro:** per non esporre le chiavi nel browser si può mettere un piccolo server (Cloudflare Worker o Firebase Functions) come tramite.
 
+### Cruscotto (dalla v19)
+- **Prossimo passo:** `nextStep()` sceglie una sola cosa, in quest'ordine: evento che inizia entro 90 minuti, attività in ritardo, attività di oggi, eventi più tardi oggi, poi i prossimi 14 giorni. Sotto mostra «Poi» con le 3 voci successive. Per le attività c'è il pulsante FATTO.
+- **Cruscotto del trimestre:** `focusQuarter()` restituisce il trimestre in corso; nell'ultima settimana di un trimestre mostra invece il successivo, per pianificarlo. Gli obiettivi sono in `quarters` (`{ '2027-Q1': [{id, t, p}] }`, condiviso, massimo 8). Si aggiungono a mano o con l'azione AI `qgoal`, e l'avanzamento si segna toccando la barra. Sotto ci sono i numeri del trimestre (`qStats()`) confrontati con gli obiettivi settimanali × il numero di settimane.
+- **Sintesi:** riporta l'insight del giorno (`aiInsight()` o `insight(0)`), gli obiettivi settimanali in piccolo e le abitudini di oggi, che si spuntano toccandole.
+
 ### Conversazione e stile (dalla v17)
 - `chatSheet()` mostra lo storico (`chat`, ultimi 40 messaggi) con la risposta in arrivo (`chatQ` = domanda in corso). Si apre con STORICO (telefono in basso a sinistra, PC accanto al campo di testo), toccando la frase sotto il nucleo, oppure da sola sul telefono quando la risposta supera i 170 caratteri (`openChatAuto()`).
 - Una risposta resta a video per `readMs()`: 75 ms per carattere, almeno 10 s.
@@ -119,6 +124,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v19 | Nuovo cruscotto (colonna destra del PC e in cima alla Review del telefono): Prossimo passo (`nextStep()`), Cruscotto del trimestre con obiettivi (`quarters`, azione AI `qgoal`) e numeri del trimestre, Sintesi (insight, obiettivi settimanali, abitudini di oggi spuntabili) |
 | v18 | VEGA onesta sulle sue capacità (non dice di aver fatto cose che non può fare), conosce lo stato delle modifiche al codice (`codeLog`, `codeFail`), errori chiari quando una modifica non riesce (limite gratuito, tempo), al massimo 2 modelli per tentativo di modifica |
 | v17 | Storico della conversazione scorrevole (pulsante STORICO, si apre da solo per le risposte lunghe sul telefono), risposte che restano a video in base alla lunghezza, stile articolato in paragrafi e ruolo da partner strategico (insight, scenari, analisi critica delle abitudini) |
 | v16 | VEGA modifica il proprio codice su richiesta: legge da GitHub, propone, controlla, pubblica dopo conferma; annulla; modalità sicura con app-ok.js. Inoltre: risposte in streaming e modalità veloce |

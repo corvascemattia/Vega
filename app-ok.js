@@ -89,7 +89,7 @@ const partialReply = raw => {
 };
 const GM_KEY = 'vega-gm'; /* cached list of Gemini models + the one that last worked, so the first message skips a round trip */
 const GEM_FALLBACK = ['models/gemini-3.5-flash', 'models/gemini-3-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite']; /* Google Gemini with your own free AI Studio key */
-const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'quarters', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -112,7 +112,7 @@ const FB_CONFIG = {
 };
 const FB = (() => { try { if (!window.firebase) return null; const app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(FB_CONFIG); return { auth: firebase.auth(), db: firebase.database(), TS: firebase.database.ServerValue.TIMESTAMP }; } catch (e) { console.warn('cloud', e); return null; } })();
 /* What both devices share; view mode and onboarding stay per device. */
-const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'quarters', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const DEV_OLD = (() => { try { let d = localStorage.getItem('vega-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('vega-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
 const SES = Math.random().toString(36).slice(2, 8);
 /* One id per open window: the browser tab and the installed app on the same PC are two separate ends of the link. */
@@ -562,6 +562,7 @@ const hrs = v => fmtN(v) + 'h';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const normStr = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const cap1 = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+const quarterOf = d => { const y = d.getFullYear(), q = Math.floor(d.getMonth() / 3); return { y, q: q + 1, key: y + '-Q' + (q + 1), label: 'Q' + (q + 1) + ' ' + y, start: new Date(y, q * 3, 1), end: new Date(y, q * 3 + 3, 0) }; };
 const timeMin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 
 const DEST = { Evento: 'aggiunto all’agenda', Attività: 'aggiunto alle attività', Spesa: 'registrato nelle spese', Nota: 'salvato nelle note', Abitudine: 'aggiunto alle abitudini', Misura: 'registrato' };
@@ -701,7 +702,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -709,7 +710,7 @@ class App extends React.Component {
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined && saved[k] !== null) this.state[k] = saved[k]; });
     try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; this.state.gh = localStorage.getItem(GH_KEY) || ''; } catch (e) {}
-    this.state.codeLog = arr(this.state.codeLog);
+    this.state.codeLog = arr(this.state.codeLog); this.state.quarters = this.state.quarters || {};
     this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
     this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && normStr(y.name) === normStr(x.name)) === i); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
@@ -929,7 +930,7 @@ class App extends React.Component {
   pickDay(k, remote) { if (!k || k === this.state.sel) return; sfx('click'); this.setState({ sel: k }); if (!remote && this.state.mirror) this.sendLive('day', { k }); }
   openType() { if (['think', 'speak', 'listen'].includes(this.state.ph)) return; this.setState({ typing: true, ph: this.state.ph === 'confirm' ? 'confirm' : 'input' }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 30); }
   wipe() {
-    this.setState({ items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], aiNote: null, screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
+    this.setState({ items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], aiNote: null, quarters: {}, screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
     this.flashToast('Tutti i dati cancellati');
   }
   startVoice() {
@@ -1042,7 +1043,7 @@ ULTIME VOCI REGISTRATE (le più recenti prima):
 ${recent || 'nessuna'}
 COSE CHE SAI DI LUI (memoria a lungo termine, aggiornata ogni giorno):
 ${arr(s.memory).map(m => '- ' + m.t).join('\n') || 'ancora niente'}
-MODIFICHE AL CODICE DELL'APP (pubblicate da te dopo la sua conferma):
+${(() => { const Q = this.focusQuarter(), g = this.qGoals(Q.key); return 'OBIETTIVI DEL TRIMESTRE ' + Q.label + (Q.upcoming ? ' (inizia il ' + dkey(Q.start) + ')' : '') + ':\n' + (g.map(x => '- ' + x.t + ' (' + (x.p || 0) + '%)').join('\n') || 'nessuno') + '\n'; })()}MODIFICHE AL CODICE DELL'APP (pubblicate da te dopo la sua conferma):
 ${arr(s.codeLog).slice(0, 5).map(e => '- ' + relDay(dkey(new Date(e.ts))) + ': ' + e.summary).join('\n') || 'nessuna'}${s.codeFail ? '\nULTIMA RICHIESTA DI MODIFICA NON RIUSCITA: «' + s.codeFail.req + '» — ' + s.codeFail.err : ''}${s.code && (s.code.phase === 'work' || s.code.phase === 'review') ? '\nMODIFICA IN CORSO: «' + s.code.req + '» (' + (s.code.phase === 'review' ? 'pronta, aspetta che lui prema PUBBLICA' : 'la sto preparando') + ')' : ''}`;
   }
   aiSystem() {
@@ -1082,6 +1083,7 @@ Azioni possibili (anche più di una, oppure nessuna — per barzellette e chiacc
 - {"type":"habit","name":"nome"} aggiunge un'abitudine giornaliera.
 - {"type":"check","name":"nome abitudine esistente"} spunta un'abitudine per oggi.
 - {"type":"goal","key":"deep|sleep|workouts|budget","value":numero} cambia un obiettivo settimanale, solo se lo chiede.
+- {"type":"qgoal","title":"obiettivo del trimestre","progress":numero 0-100 o null,"remove":false} aggiunge un obiettivo del trimestre mostrato nel cruscotto (vedi OBIETTIVI DEL TRIMESTRE), ne aggiorna l'avanzamento se esiste già, o lo toglie con "remove":true. Al massimo 8.
 - {"type":"remember","text":"fatto stabile su di lui"}; {"type":"forget","text":"parte del ricordo da togliere"}.
 - {"type":"open","panel":"index|deep|sleep|workout|spend|habits|tasks|notes|agenda","date":"YYYY-MM-DD opzionale"} apre una schermata quando chiede di vedere qualcosa.
 - {"type":"code","request":"descrizione chiara e completa della modifica"} quando chiede di cambiare l'app stessa (aspetto, testi, pulsanti, schermate, nuove funzioni). Non modifichi tu il codice qui: avvii una procedura che legge il codice, prepara la modifica e gliela mostra prima di pubblicarla. Nella reply digli che ci lavori e che gliela mostri prima di pubblicarla. Modifica dell'app ≠ registrare dati: per dati usa capture.
@@ -1471,6 +1473,98 @@ ${String(doc || '').slice(0, 12000)}`;
           this.inputEl({ fontSize: 16 }),
           h('div', { onClick: () => { this.chatStick = true; this.submit(); }, role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600;flex:none', { background: P.ink, color: P.bg, opacity: s.text.trim() ? 1 : .4 }) }, 'INVIA'))));
   }
+  /* ───── Dashboard: Prossimo passo · Cruscotto del trimestre · Sintesi ───── */
+  /* The quarter on show: the current one, or the next one during the last week of a quarter (time to plan it). */
+  focusQuarter() {
+    const t = today0(), cur = quarterOf(t), left = Math.round((cur.end - t) / 864e5);
+    if (left > 7) return Object.assign(cur, { upcoming: false });
+    return Object.assign(quarterOf(addDays(cur.end, 1)), { upcoming: true });
+  }
+  qGoals(key) { return arr((this.state.quarters || {})[key]); }
+  setQGoals(key, fn) { this.setState(x => ({ quarters: Object.assign({}, x.quarters || {}, { [key]: fn(arr((x.quarters || {})[key])) }) })); }
+  addQGoal(key, t, p) {
+    t = cap1(String(t || '').trim()); if (!t) return;
+    this.setQGoals(key, g => { const i = g.findIndex(x => normStr(x.t) === normStr(t)); if (i >= 0) { if (p == null) return g; const n = g.slice(); n[i] = Object.assign({}, n[i], { p }); return n; } return [...g, { id: uid(), t, p: p == null ? 0 : p }].slice(0, 8); });
+  }
+  qStats(Q) {
+    const tk = todayKey(), a = dkey(Q.start), b = dkey(Q.end) < tk ? dkey(Q.end) : tk, its = arr(this.state.items).filter(it => it.date && it.date >= a && it.date <= b);
+    const sum = m => its.filter(it => it.tipo === 'Misura' && it.metric === m).reduce((s, it) => s + (+it.value || 0), 0);
+    const tasks = its.filter(it => it.tipo === 'Attività'), weeks = Math.round((Q.end - Q.start) / 864e5 / 7);
+    return { deep: sum('deep'), work: its.filter(it => it.tipo === 'Misura' && it.metric === 'workout').length, done: tasks.filter(t => t.done).length, tasks: tasks.length, spend: its.filter(it => it.tipo === 'Spesa').reduce((s, it) => s + (+it.amount || 0), 0), weeks };
+  }
+  /* The one thing to do next: an event about to start, then late tasks, today's tasks, later events, the coming days. */
+  nextStep() {
+    const s = this.state, tk = todayKey(), now = new Date(s.now), nowM = now.getHours() * 60 + now.getMinutes();
+    const evT = this.eventsOn(tk).filter(e => timeMin(e.time) > nowM), soon = evT.filter(e => timeMin(e.time) - nowM <= 90);
+    const late = this.overdue().sort((x, y) => x.date.localeCompare(y.date)), todo = this.tasksOn(tk).filter(t => !t.done);
+    const end = dkey(addDays(today0(), 14)), future = arr(s.items).filter(it => it.date > tk && it.date <= end && (it.tipo === 'Evento' || (it.tipo === 'Attività' && !it.done))).sort((x, y) => (x.date + (x.time || '99')).localeCompare(y.date + (y.time || '99')));
+    const seen = new Set(), pool = [...soon, ...late, ...todo, ...evT, ...future].filter(it => !seen.has(it.id) && seen.add(it.id));
+    return { main: pool[0] || null, rest: pool.slice(1, 4) };
+  }
+  whenOf(it) {
+    const tk = todayKey(), now = new Date(this.state.now);
+    if (it.tipo === 'Attività' && !it.done && it.date < tk) return ['in ritardo · ' + relDay(it.date), P.warn];
+    if (it.time) { const d = fromKey(it.date); d.setHours(+it.time.slice(0, 2), +it.time.slice(3, 5)); const m = Math.round((d - now) / 6e4);
+      const inn = m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : Math.round(m / 1440) + ' g';
+      return [cap1(relDay(it.date)) + ' alle ' + it.time + (m > 0 ? ' · tra ' + inn : ''), m > 0 && m <= 90 ? P.acc : P.dim]; }
+    return [it.date === tk ? 'Da fare oggi' : cap1(relDay(it.date)), P.dim];
+  }
+  nextPane(phone) {
+    const { main, rest } = this.nextStep();
+    const body = !main ? this.empty('Niente in sospeso. Dimmi qual è il prossimo passo e lo metto qui.') : [
+      h('div', { key: 'm', className: 'row', onClick: () => this.openDetail({ t: 'item', id: main.id }), role: 'button', style: css('cursor:pointer;display:flex;flex-direction:column;gap:6px') },
+        h('span', { style: css(`font-size:${phone ? 17 : 18}px;line-height:1.35;color:${P.hi}`) }, main.title),
+        (() => { const [w, c] = this.whenOf(main); return h('span', { style: css(`font-size:11px;letter-spacing:.04em;color:${c}`) }, w + (main.area ? ' · ' + main.area.toLowerCase() : '')); })()),
+      main.tipo === 'Attività' && h('div', { key: 'b', style: css('display:flex;gap:8px') }, this.btn('FATTO', () => this.toggleTask(main.id), 'pri'), this.btn('APRI', () => this.openDetail({ t: 'item', id: main.id }))),
+      rest.length > 0 && h('div', { key: 'r', style: css(`display:flex;flex-direction:column;gap:2px;padding-top:8px;border-top:1px solid ${P.row}`) },
+        h('span', { style: css(LBL) }, 'POI'),
+        rest.map(it => { const [w, c] = this.whenOf(it); return h('div', { key: it.id, className: 'row', onClick: () => this.openDetail({ t: 'item', id: it.id }), role: 'button', style: css('cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:11.5px') },
+          h('span', { style: css(`color:${P.ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`) }, it.title), h('span', { style: css(`color:${c === P.warn ? P.warn : P.mute};white-space:nowrap;font-size:10.5px`) }, w.replace(/ · tra .*/, ''))); }))];
+    return this.pane('prossimo passo', null, body, { flex: 'none' }, 'next');
+  }
+  quarterPane() {
+    const s = this.state, Q = this.focusQuarter(), goals = this.qGoals(Q.key), t = today0(), total = Math.round((Q.end - Q.start) / 864e5) + 1;
+    const day = Math.round((t - Q.start) / 864e5) + 1, toGo = Math.round((Q.start - t) / 864e5), frac = Q.upcoming ? 0 : Math.min(1, day / total);
+    const St = this.qStats(Q), pr = s.profile || {}, val = s.qIn || '';
+    const add = () => { if (!val.trim()) return; this.addQGoal(Q.key, val); this.setState({ qIn: '' }); sfx('save'); };
+    const goalRow = (g, i) => h('div', { key: g.id, style: css('display:flex;flex-direction:column;gap:6px;padding:4px 0') },
+      h('div', { style: css('display:flex;justify-content:space-between;gap:8px;font-size:12px;align-items:baseline') },
+        h('span', { style: css(`color:${g.p >= 100 ? P.acc : P.ink}`) }, (g.p >= 100 ? '✓ ' : '') + g.t),
+        h('span', { style: css('display:flex;gap:10px;align-items:baseline') }, h('span', { style: css(`color:${P.dim};font-size:11px`) }, (g.p || 0) + '%'),
+          h('span', { onClick: () => this.setQGoals(Q.key, gs => gs.filter(x => x.id !== g.id)), role: 'button', 'aria-label': 'Togli obiettivo', style: { cursor: 'pointer', color: P.faint, fontSize: 11 } }, '✕'))),
+      h('div', { onClick: e => { const r = e.currentTarget.getBoundingClientRect(), p = Math.max(0, Math.min(100, Math.round((e.clientX - r.left) / r.width * 20) * 5)); this.setQGoals(Q.key, gs => gs.map(x => x.id === g.id ? Object.assign({}, x, { p }) : x)); sfx('tap'); }, role: 'slider', 'aria-label': 'Avanzamento ' + g.t, 'aria-valuenow': g.p || 0, title: 'Tocca per segnare l’avanzamento', style: css(`cursor:pointer;height:10px;display:flex;align-items:center`) },
+        h('div', { style: css(`flex:1;height:4px;border-radius:2px;background:${P.row};overflow:hidden`) }, h(Grow, { w: (g.p || 0) + '%', delay: 150 + i * 90, style: { height: '100%', background: P.acc } }))));
+    const tgtQ = k => (+pr[k] || 0) * St.weeks, mini = (l, v, tg, f, open) => h('div', { key: l, className: 'tap', onClick: open, role: 'button', style: css(`cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:8px 9px;border:1px solid ${P.row};border-radius:8px`) },
+      h('span', { style: css(LBL) }, l), h('span', { style: css(`font:500 18px/1 ${BIG};color:${P.hi}`) }, f(v)), h('span', { style: css(`font-size:9.5px;color:${P.mute}`) }, tg ? 'su ' + f(tg) : ' '));
+    return this.pane('cruscotto ' + Q.label, Q.upcoming ? (toGo > 0 ? 'inizia tra ' + toGo + ' g' : 'inizia oggi') : 'giorno ' + day + '/' + total, [
+      h('div', { key: 't', style: css(`height:2px;background:${P.row};position:relative;margin:-2px 0 2px`) }, h('div', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: frac * 100 + '%', background: P.dim } })),
+      h('span', { key: 'gl', style: css(LBL) }, 'OBIETTIVI DEL TRIMESTRE · ' + goals.length),
+      goals.length ? h('div', { key: 'g', style: css('display:flex;flex-direction:column;gap:4px') }, goals.map(goalRow)) : h('span', { key: 'g', style: css(`font-size:11px;line-height:1.6;color:${P.mute}`) }, 'Nessun obiettivo ancora. Scrivili qui sotto o chiedili a VEGA, per esempio «obiettivi ' + Q.label.split(' ')[0] + ': tesi, esami, tirocinio».'),
+      goals.length < 8 && h('div', { key: 'a', style: css(`display:flex;gap:8px;align-items:center;border-bottom:1px solid ${P.line2};padding-bottom:4px`) },
+        h('input', { value: val, onChange: e => this.setState({ qIn: e.target.value }), onKeyDown: e => { if (e.key === 'Enter') add(); }, placeholder: 'Nuovo obiettivo del trimestre', 'aria-label': 'Nuovo obiettivo del trimestre', style: css(`flex:1;min-width:0;background:transparent;border:none;outline:none;color:${P.hi};font-size:12px;padding:6px 0`) }),
+        h('span', { onClick: add, role: 'button', style: { cursor: 'pointer', color: val.trim() ? P.acc : P.faint, fontSize: 16, padding: '0 4px' } }, '+')),
+      Q.upcoming ? h('span', { key: 'n', style: css(`font-size:10.5px;color:${P.mute}`) }, 'I numeri del trimestre partono il ' + Q.start.getDate() + ' ' + MON[Q.start.getMonth()].toLowerCase() + '.')
+        : h('div', { key: 'n', style: css('display:grid;grid-template-columns:1fr 1fr;gap:8px') },
+          mini('LAVORO', St.deep, tgtQ('deep'), hrs, () => this.openDetail({ t: 'metric', k: 'deep', w: 0 })),
+          mini('ALLENAMENTI', St.work, tgtQ('workouts'), v => String(v), () => this.openDetail({ t: 'metric', k: 'workout', w: 0 })),
+          mini('ATTIVITÀ FATTE', St.done, St.tasks, v => String(v), () => this.openDetail({ t: 'tasks' })),
+          mini('SPESE', St.spend, tgtQ('budget'), euro, () => this.openDetail({ t: 'metric', k: 'spend', w: 0 })))
+    ], { flex: 'none' }, 'quarter');
+  }
+  summaryPane() {
+    const s = this.state, tk = todayKey(), hb = arr(s.habits), day = (s.checks || {})[tk] || {}, n = hb.filter(x => day[x.id]).length, W = this.stats(0);
+    const mm = (k, l) => { const a = this.mval(k, W), t = this.mtgt(k), over = (k === 'spend' && a > t) || (k === 'sleep' && a != null && a < t * .9), pct = a == null || !t ? 0 : Math.min(100, Math.round(a / t * 100)), c = over ? P.warn : P.acc;
+      return h('div', { key: k, className: 'tap', onClick: () => this.openDetail({ t: 'metric', k, w: 0 }), role: 'button', style: css('cursor:pointer;display:flex;flex-direction:column;gap:5px;padding:4px 0') },
+        h('div', { style: css('display:flex;justify-content:space-between;font-size:10.5px;gap:6px') }, h('span', { style: { color: P.dim } }, l), h('span', { style: { color: c } }, this.mfmt(k, a) + ' / ' + this.mfmt(k, t))),
+        h('div', { style: css(`height:3px;border-radius:2px;background:${P.row};overflow:hidden`) }, h(Grow, { w: pct + '%', delay: 200, style: { height: '100%', background: c } }))); };
+    return this.pane('sintesi', 'sett. ' + isoWeek(new Date()), [
+      h('span', { key: 'i', onClick: () => this.go('review'), role: 'button', style: css(`cursor:pointer;font-size:12px;line-height:1.65;color:${P.ink};white-space:pre-line`) }, this.aiInsight() || this.insight(0)),
+      h('div', { key: 'm', style: css('display:grid;grid-template-columns:1fr 1fr;gap:6px 14px') }, mm('deep', 'Lavoro'), mm('sleep', 'Sonno'), mm('workout', 'Allenamenti'), mm('spend', 'Spese')),
+      hb.length > 0 && h('div', { key: 'h', style: css(`display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid ${P.row}`) },
+        h('span', { style: css(LBL) }, 'ABITUDINI OGGI · ' + n + '/' + hb.length),
+        h('div', { style: css('display:flex;flex-wrap:wrap;gap:6px') }, hb.map(x => h('span', { key: x.id, onClick: () => this.toggleCheck(tk, x.id), role: 'checkbox', 'aria-checked': !!day[x.id], style: css(`cursor:pointer;font-size:10.5px;padding:5px 9px;border-radius:12px;border:1px solid ${day[x.id] ? P.acc : P.line2};color:${day[x.id] ? P.hi : P.dim};background:${day[x.id] ? `rgba(${P.rgb},.12)` : 'transparent'}`) }, (day[x.id] ? '✓ ' : '') + x.name))))
+    ], { flex: 'none' }, 'summary');
+  }
   aiInsight() { const n = this.state.aiNote; return n && n.day === todayKey() && n.note ? n.note : null; }
   /* Carry out what the AI decided, then say its reply. */
   fromAIRes(text, res, streamed) {
@@ -1485,6 +1579,7 @@ ${String(doc || '').slice(0, 12000)}`;
         else if (a.type === 'done' && a.id) { const it = arr(this.state.items).find(i => i.id === a.id); if (it && !it.done) this.updItem(a.id, { done: true }); }
         else if (a.type === 'delete' && a.id) { if (arr(this.state.items).some(i => i.id === a.id)) this.setState(x => ({ items: arr(x.items).filter(i => i.id !== a.id) })); }
         else if (a.type === 'habit' && a.name) this.addHabit(a.name);
+        else if (a.type === 'qgoal' && a.title) { const Q = this.focusQuarter(); if (a.remove) this.setQGoals(Q.key, g => g.filter(x => normStr(x.t) !== normStr(String(a.title)))); else this.addQGoal(Q.key, a.title, a.progress == null || isNaN(+a.progress) ? null : Math.max(0, Math.min(100, Math.round(+a.progress)))); }
         else if (a.type === 'check' && a.name) { const hb = arr(this.state.habits).find(x => x.name.toLowerCase() === String(a.name).toLowerCase()) || arr(this.state.habits).find(x => x.name.toLowerCase().includes(String(a.name).toLowerCase())); const c = this.state.checks || {}; if (hb && !(c[tk] && c[tk][hb.id])) this.toggleCheck(tk, hb.id); }
         else if (a.type === 'goal' && prof && ['deep', 'sleep', 'workouts', 'budget'].includes(a.key) && +a.value >= 0) prof[a.key] = +a.value;
         else if (a.type === 'remember' && a.text && !mem.some(m => m.t.toLowerCase() === String(a.text).toLowerCase())) { mem.push({ id: uid(), t: cap1(String(a.text).trim()), ts: Date.now() }); memN++; }
@@ -1850,6 +1945,8 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   renderReview() {
     return this.phoneScroll([
+      this.nextPane(true),
+      this.quarterPane(),
       this.tapCard('i', () => this.openDetail({ t: 'index', w: 0 }), [h('div', { key: 'b' }, this.indexBlock()), h('div', { key: 't', style: { marginTop: 14 } }, this.indexTrend(96))], { padding: '14px 14px 10px', background: 'transparent', backdropFilter: 'none', WebkitBackdropFilter: 'none', border: 'none' }),
       h('div', { key: 'n' }, this.vegaNote()),
       this.metricGrid(),
@@ -1969,7 +2066,7 @@ ${String(doc || '').slice(0, 12000)}`;
           this.inputEl({ fontSize: 14 }),
           h('div', { onClick: () => this.setState({ chatOpen: true }), role: 'button', title: 'Storico della conversazione', style: st('cursor:pointer;padding:9px 10px;font-size:9.5px;letter-spacing:.16em;flex:none', { color: P.dim }) }, 'STORICO'),
           h('div', { onClick: () => s.text.trim() ? this.submit() : this.startVoice(), role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600', { background: ph === 'listen' ? P.warn : P.ink, color: P.bg }) }, s.text.trim() ? 'INVIA' : ph === 'listen' ? 'STOP' : 'VOCE'))),
-      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.pane('obiettivi settimanali', 'sett. ' + isoWeek(new Date()), this.targetRows(), { flex: 'none' }), this.habitsCard(), this.todayPane()));
+      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.nextPane(), this.quarterPane(), this.summaryPane()));
   }
   deskCal() {
     const s = this.state, d = fromKey(s.sel);
