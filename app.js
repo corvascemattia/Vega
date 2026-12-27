@@ -73,7 +73,9 @@ const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 const SAVE_KEY = 'vega-v3';
 const AI_MODEL = 'claude-opus-5-6'; /* Claude via your own Anthropic API key (Settings → Intelligenza artificiale) */
 const AK_KEY = 'vega-ak', GK_KEY = 'vega-gk';
-const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/'; /* Google Gemini with your own free AI Studio key */
+const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/';
+const GM_KEY = 'vega-gm'; /* cached list of Gemini models + the one that last worked, so the first message skips a round trip */
+const GEM_FALLBACK = ['models/gemini-3.5-flash', 'models/gemini-3-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite']; /* Google Gemini with your own free AI Studio key */
 const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
@@ -971,7 +973,7 @@ class App extends React.Component {
   saveKey(k, prov) {
     k = (k || '').trim(); prov = prov || this.state.aiProv;
     const f = prov === 'claude' ? 'ak' : 'gk';
-    this.setState({ [f]: k, akIn: '', aiErr: '', aiTest: '' }); this.aiClient = null; this.gModels = null; this.gModel = null;
+    this.setState({ [f]: k, akIn: '', aiErr: '', aiTest: '' }); this.aiClient = null; this.gModels = null; this.gModel = null; this.gNoThink = {}; try { localStorage.removeItem(GM_KEY); } catch (e) {}
     try { k ? localStorage.setItem(f === 'ak' ? AK_KEY : GK_KEY, k) : localStorage.removeItem(f === 'ak' ? AK_KEY : GK_KEY); } catch (e) {}
     if (this.root) this.root.child('secret/' + f).set(k).catch(() => {});
     sfx(k ? 'save' : 'click'); this.flashToast(k ? 'Intelligenza artificiale attiva' : 'Chiave rimossa');
@@ -1000,7 +1002,7 @@ class App extends React.Component {
     const s = this.state, W = this.stats(0), P0 = this.stats(-1), pr = s.profile || {}, tk = todayKey(), d = new Date(), c = s.checks || {};
     const ag = Array.from({ length: 14 }, (_, i) => { const k = dkey(addDays(today0(), i)), ev = this.eventsOn(k), ts = this.tasksOn(k); return `${longDay(k)} (${k}): ` + ([...ev.map(e => `${e.time} ${e.title} [id ${e.id}]`), ...ts.map(t => `[attività${t.done ? ' fatta' : ''}] ${t.title} [id ${t.id}]`)].join(', ') || 'libero'); }).join('\n');
     const wk = x => `lavoro concentrato ${hrs(x.S.deep)}, sonno medio ${x.sleepAvg == null ? 'n.d.' : hrs(x.sleepAvg)}, allenamenti ${x.S.work}, spese ${euro(x.S.spend)}, abitudini ${x.sc.habits == null ? 'n.d.' : x.sc.habits + '%'}, indice ${x.index == null ? 'n.d.' : x.index}`;
-    const recent = arr(s.items).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 80).map(it => `- ${it.date || ''} ${it.tipo}${it.metric ? '/' + it.metric : ''}: ${it.title}${it.amount != null ? ' ' + euro(it.amount) + ' (' + (it.cat || '') + ')' : ''}${it.value != null ? ' valore ' + it.value : ''}${it.time ? ' ore ' + it.time : ''}${it.tipo === 'Attività' ? (it.done ? ' [fatta]' : ' [da fare]') : ''} [id ${it.id}]`).join('\n');
+    const recent = arr(s.items).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 50).map(it => `- ${it.date || ''} ${it.tipo}${it.metric ? '/' + it.metric : ''}: ${it.title}${it.amount != null ? ' ' + euro(it.amount) + ' (' + (it.cat || '') + ')' : ''}${it.value != null ? ' valore ' + it.value : ''}${it.time ? ' ore ' + it.time : ''}${it.tipo === 'Attività' ? (it.done ? ' [fatta]' : ' [da fare]') : ''} [id ${it.id}]`).join('\n');
     const late = this.overdue().map(t => `${t.title} (${relDay(t.date)}) [id ${t.id}]`).join(', ');
     return `Oggi è ${longDay(tk)} ${d.getFullYear()} (${tk}), ore ${pad2(d.getHours())}:${pad2(d.getMinutes())}.
 PROFILO: ${pr.name || '—'}, usa VEGA dal ${pr.since ? longDay(pr.since) : '—'}.
@@ -1065,37 +1067,62 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     try { return this.parseAI(await this.aiRaw(this.aiSystem(), this.aiMessages(text))); } catch (e) { return null; }
   }
   /* One call to the chosen service: returns the model's text, or throws (with a toast unless quiet). */
-  aiRaw(system, messages, quiet) {
-    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet) : this.gemRaw(system, messages, quiet);
+  aiRaw(system, messages, quiet, deep) {
+    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet) : this.gemRaw(system, messages, quiet, deep);
   }
   /* Picks the newest stable Flash models this key can use (names change over time, so they are read from the API). */
+  gemCache(patch) {
+    let c = {}; try { c = JSON.parse(localStorage.getItem(GM_KEY) || '{}'); } catch (e) {}
+    const k = (this.state.gk || '').slice(-6);
+    if (c.k !== k) c = { k };
+    if (patch) { Object.assign(c, patch); try { localStorage.setItem(GM_KEY, JSON.stringify(c)); } catch (e) {} }
+    return c;
+  }
   async gemList() {
     if (this.gModels) return this.gModels;
+    const c = this.gemCache();
+    if (arr(c.list).length && c.at && Date.now() - c.at < 3 * 864e5) { this.gModels = c.list; if (!this.gModel && c.model) this.gModel = c.model; if (c.nothink) this.gNoThink = c.nothink; return this.gModels; }
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
     const r = await fetch(GEM_API + 'models?pageSize=1000', { headers: { 'x-goog-api-key': this.state.gk }, signal: ac.signal }).catch(x => { throw { gem: 0, msg: x && x.name === 'AbortError' ? 'l’elenco dei modelli non è arrivato in 15 secondi' : String(x && x.message || x) }; }); clearTimeout(tm);
-    if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
+    if (!r.ok) {
+      const msg = await r.text().catch(() => '');
+      if (r.status === 401 || (r.status === 400 && /API_KEY_INVALID/.test(msg))) throw { gem: r.status, msg };
+      console.warn('gemini models list', r.status, msg); this.gListErr = 'elenco modelli: errore ' + r.status;
+      return (this.gModels = GEM_FALLBACK.slice());
+    }
+    this.gListErr = '';
     const j = await r.json(), ver = n => (n.match(/gemini-([\d.]+)/) || [0, '0'])[1].split('.').map(Number);
     const ok = arr(j.models).filter(m => arr(m.supportedGenerationMethods).includes('generateContent') && /^models\/gemini-[\d.]+-flash(-lite)?$/.test(m.name));
     ok.sort((a, b) => { const x = ver(a.name), y = ver(b.name); return (y[0] - x[0]) || ((y[1] || 0) - (x[1] || 0)) || (/lite/.test(a.name) - /lite/.test(b.name)); });
     const list = ok.filter(m => !/lite/.test(m.name)).concat(ok.filter(m => /lite/.test(m.name))).map(m => m.name);
-    this.gModels = list.length ? list : ['models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite'];
+    this.gModels = list.length ? list : GEM_FALLBACK.slice();
+    this.gemCache({ list: this.gModels, at: Date.now() });
     return this.gModels;
   }
-  async gemRaw(system, messages, quiet) {
+  /* deep = let the model think as long as it wants (daily reflection); otherwise thinking is kept low for fast replies. */
+  async gemRaw(system, messages, quiet, deep) {
     if (!this.state.gk) throw { gem: 0 };
     const contents = messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
-    const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 4000 } });
+    this.gNoThink = this.gNoThink || {};
+    const bodyFor = name => { const g = { responseMimeType: 'application/json', maxOutputTokens: deep ? 4000 : 2000 }; if (!deep && !this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' }; return JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: g }); };
+    const tried = [];
     try {
       const list = await this.gemList(), order = this.gModel ? [this.gModel, ...list.filter(n => n !== this.gModel)] : list;
       let last = null;
-      for (const name of order.slice(0, 3)) {
+      const queue = order.slice(0, 4);
+      for (let qi = 0; qi < queue.length; qi++) { const name = queue[qi]; tried.push(name.replace('models/', ''));
         const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
-        try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body, signal: ac.signal }); }
+        try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body: bodyFor(name), signal: ac.signal }); }
         catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { last = { gem: 0, msg: name.replace('models/', '') + ' non ha risposto in 25 secondi' }; if (this.gModel === name) this.gModel = null; continue; } throw x; }
         clearTimeout(tm);
         if (r.status === 429 || r.status === 404 || r.status === 503 || r.status === 500) { last = { gem: r.status, msg: await r.text().catch(() => '') }; continue; }
-        if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
+        if (!r.ok) {
+          const msg = await r.text().catch(() => '');
+          if (r.status === 400 && !deep && !this.gNoThink[name] && /think/i.test(msg)) { this.gNoThink[name] = true; this.gemCache({ nothink: this.gNoThink }); queue.splice(qi + 1, 0, name); continue; }
+          throw { gem: r.status, msg };
+        }
         const j = await r.json(), c = j.candidates && j.candidates[0];
+        if (this.gModel !== name) this.gemCache({ model: name });
         this.gModel = name; if (this.state.gName !== name || this.state.aiErr) this.setState({ gName: name, aiErr: '' });
         if (!c) return '{"reply":"Su questo non posso aiutarti.","actions":[]}';
         return arr(c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join('');
@@ -1109,7 +1136,7 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
         : st === 429 ? 'Gemini: quota gratuita finita per ora, rispondo da sola'
         : st ? 'Gemini: errore ' + st + ', rispondo da sola' : 'Gemini non raggiungibile: rispondo da sola';
       let det = ''; try { const er = JSON.parse(e.msg || '{}').error || {}; det = [er.status, arr(er.details).map(x => x.reason).filter(Boolean).join(' '), er.message].filter(Boolean).join(' · '); } catch (x) { det = String(e.msg || e.message || '').slice(0, 160); }
-      this.setState({ aiErr: (st ? 'Errore ' + st : 'Nessuna risposta') + (det ? ' — ' + det : '') });
+      this.setState({ aiErr: (st ? 'Errore ' + st : 'Nessuna risposta') + (det ? ' — ' + det : '') + (tried.length ? ' (modelli provati: ' + tried.join(', ') + ')' : '') + (this.gListErr ? ' [' + this.gListErr + ']' : '') });
       console.warn('gemini', e); if (!quiet) this.flashToast(why);
       throw e;
     }
@@ -1155,7 +1182,7 @@ Rispondi SOLO con un oggetto JSON valido:
 Italiano, niente emoji, niente markdown.`;
     const chat = arr(s.chat).slice(-40).map(m => (m.r === 'u' ? 'LUI: ' : 'VEGA: ') + m.t).join('\n');
     try {
-      const raw = await this.aiRaw(system, [{ role: 'user', content: 'DATI\n' + this.aiContext() + '\n\nCONVERSAZIONI RECENTI\n' + (chat || 'nessuna') }], true);
+      const raw = await this.aiRaw(system, [{ role: 'user', content: 'DATI\n' + this.aiContext() + '\n\nCONVERSAZIONI RECENTI\n' + (chat || 'nessuna') }], true, true);
       const m = raw.match(/\{[\s\S]*\}/), j = m ? JSON.parse(m[0]) : null;
       if (!j) throw new Error('bad json');
       const old = new Map(arr(this.state.memory).map(x => [x.t.toLowerCase(), x]));
