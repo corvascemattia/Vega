@@ -702,7 +702,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', voiceG: null, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', voiceG: null, micLog: [], micRun: false, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -1017,6 +1017,41 @@ class App extends React.Component {
       return t === '-' ? '' : t;
     }
     throw last || { gem: 0 };
+  }
+  /* Step-by-step microphone check shown in Settings, so a failure on a phone can be read off the screen. */
+  async micTest() {
+    if (this.state.micRun) return;
+    const log = [], add = (t, bad) => { log.push({ t, bad: !!bad }); this.setState({ micLog: log.slice() }); };
+    this.setState({ micRun: true, micLog: [] });
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    add('Versione ' + (window.__vegaV || '?') + ' · ' + (window.matchMedia && matchMedia('(display-mode: standalone)').matches ? 'app installata' : 'browser'));
+    add('Riconoscimento del telefono: ' + (SR ? 'presente' : 'assente') + ' · voce usata: ' + (this.voiceViaGemini() ? 'Gemini' : 'telefono'));
+    if (!this.state.gk) add('Manca la chiave Gemini su questo dispositivo', true);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { add('Il browser non dà accesso al microfono', true); return this.setState({ micRun: false }); }
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); add('Microfono: permesso concesso'); }
+    catch (e) { add('Microfono: ' + (e && e.name) + ' — ' + (e && e.message), true); return this.setState({ micRun: false }); }
+    if (!window.MediaRecorder) { st.getTracks().forEach(t => t.stop()); add('Registrazione non supportata (MediaRecorder assente)', true); return this.setState({ micRun: false }); }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '(predefinito)';
+    add('Formato: ' + mime + ' · parla adesso per 4 secondi…');
+    const chunks = []; let peak = 0, ac = null, raf = 0;
+    try { const AC = window.AudioContext || window.webkitAudioContext; ac = new AC(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(st).connect(an); const buf = new Uint8Array(512);
+      const loop = () => { an.getByteTimeDomainData(buf); let sum = 0; for (let i = 0; i < 512; i++) { const d = (buf[i] - 128) / 128; sum += d * d; } peak = Math.max(peak, Math.sqrt(sum / 512) * 7); raf = requestAnimationFrame(loop); }; loop(); } catch (e) { add('Livello audio non misurabile: ' + e.message, true); }
+    let blob;
+    try {
+      const mr = new MediaRecorder(st, mime[0] === '(' ? undefined : { mimeType: mime }); mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      await new Promise(ok => { mr.onstop = ok; mr.start(250); setTimeout(() => mr.state === 'recording' && mr.stop(), 4000); });
+      blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+    } catch (e) { add('Registrazione fallita: ' + e.message, true); }
+    cancelAnimationFrame(raf); try { ac && ac.close(); } catch (e) {} st.getTracks().forEach(t => t.stop());
+    add('Volume massimo: ' + Math.round(Math.min(1, peak) * 100) + '%' + (peak < .12 ? ' (molto basso: il microfono non sente)' : ''), peak < .12);
+    if (!blob) return this.setState({ micRun: false });
+    add('Registrati ' + Math.round(blob.size / 1024) + ' KB', blob.size < 1500);
+    try { const w = await this.toWav(blob); add('Conversione audio: ok (' + Math.round(w.size / 1024) + ' KB)'); } catch (e) { add('Conversione audio fallita: ' + (e && (e.message || e.name)) + ' — invio il formato originale', true); }
+    if (!this.state.gk) return this.setState({ micRun: false });
+    add('Chiedo a Gemini di trascrivere…');
+    try { const t = await this.transcribe(blob); add(t ? 'Trascrizione: «' + t + '»' : 'Gemini non ha sentito parole', !t); }
+    catch (e) { let m = ''; try { m = (JSON.parse(e.msg).error || {}).message || ''; } catch (x) { m = String((e && e.msg) || '').slice(0, 140); } add('Gemini: errore ' + ((e && e.gem) || 'di rete') + (m ? ' — ' + m : ''), true); }
+    this.setState({ micRun: false });
   }
   startVoice() {
     const s = this.state; startTilt();
@@ -1720,6 +1755,10 @@ ${String(doc || '').slice(0, 12000)}`;
       this.seg([['gemini', 'Gemini · gratis'], ['claude', 'Claude · a consumo']], s.aiProv, k => { this.setState({ aiProv: k, akIn: '' }); }),
       s.gk && h('div', { key: 'vg', style: css('display:flex;gap:10px;align-items:flex-start') }, this.box(this.voiceViaGemini(), () => this.setState({ voiceG: !this.voiceViaGemini() }), 'Voce con Gemini'),
         h('span', { style: css(`font-size:11px;line-height:1.5;color:${P.dim}`) }, h('b', { style: { color: P.ink, fontWeight: 500 } }, 'Voce con Gemini'), ' — registra quello che dici e lo fa trascrivere a Gemini. Più affidabile sul telefono, un secondo più lenta.' + (s.voiceG == null ? ' Ora scelta in automatico per questo dispositivo.' : ''))),
+      h('div', { key: 'mt', style: css('display:flex;flex-direction:column;gap:8px') },
+        h('div', null, this.btn(s.micRun ? 'PROVA IN CORSO…' : 'PROVA IL MICROFONO', () => this.micTest())),
+        arr(s.micLog).length > 0 && h('div', { role: 'status', style: css(`display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid ${P.line2};border-radius:8px;font-size:11px;line-height:1.5`) },
+          s.micLog.map((l, i) => h('span', { key: i, style: { color: l.bad ? P.warn : P.ink } }, (l.bad ? '✕ ' : '· ') + l.t)))),
       !cl && h('div', { key: 'fast', style: css('display:flex;gap:10px;align-items:flex-start') }, this.box(s.aiFast, () => this.setState(x => ({ aiFast: !x.aiFast })), 'Modalità veloce'),
         h('span', { style: css(`font-size:11px;line-height:1.5;color:${P.dim}`) }, h('b', { style: { color: P.ink, fontWeight: 500 } }, 'Modalità veloce'), ' — usa Gemini Flash-Lite: risposte più rapide, un po’ meno brillanti nei ragionamenti lunghi.' + (s.aiMs ? ` Ultima risposta in ${fmtN(Math.max(0.1, s.aiMs / 1000), 1)} s.` : ''))),
       h('span', { key: 's', style: css(`font-size:11.5px;line-height:1.6;color:${on ? P.ink : P.dim}`) }, on ? `VEGA ragiona con ${cl ? 'Claude' : 'Gemini'} (${model}): capisce frasi libere, registra più cose insieme, risponde e ricorda. Chiave ${key.slice(0, 6)}…${key.slice(-4)}.` : `Spenta: VEGA usa solo le risposte semplici calcolate sul telefono. Inserisci la tua chiave ${cl ? 'Anthropic' : 'Gemini'} per farla rispondere come un’intelligenza artificiale.`),
