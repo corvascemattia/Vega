@@ -1218,7 +1218,7 @@ Italiano, niente emoji, niente markdown.`;
   aiBlock() {
     const s = this.state, cl = s.aiProv === 'claude', key = cl ? s.ak : s.gk, on = !!key, mem = arr(s.memory);
     const model = cl ? AI_MODEL : (s.gName || '').replace('models/', '') || 'Gemini Flash';
-    const save = () => { const k = s.akIn.trim(); if (cl && !/^sk-ant-/.test(k)) return this.flashToast('La chiave Claude inizia con sk-ant-'); if (!cl && k.length < 20) return this.flashToast('Chiave troppo corta: copiala intera'); this.saveKey(k); };
+    const save = () => { const k = s.akIn.trim(); if (cl && !/^sk-ant-/.test(k)) return this.flashToast('La chiave Claude inizia con sk-ant-'); if (!cl && (k.length < 30 || /[\s\/]/.test(k) || /github|vega/i.test(k))) return this.flashToast('Questa non sembra una chiave Gemini: copiala da Google Cloud → Credenziali → Mostra chiave'); this.saveKey(k); };
     return h('div', { key: 'ai', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${on ? P.dim : P.line2}`, borderRadius: 12 }, this.glass(on ? 'rgba(207,224,106,.04)' : undefined)) }, this.corners(on ? P.acc : undefined),
       this.head('INTELLIGENZA ARTIFICIALE', on ? '● ATTIVA' : null),
       this.seg([['gemini', 'Gemini · gratis'], ['claude', 'Claude · a consumo']], s.aiProv, k => { this.setState({ aiProv: k, akIn: '' }); }),
