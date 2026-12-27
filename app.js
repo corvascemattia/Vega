@@ -1071,7 +1071,8 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
   /* Picks the newest stable Flash models this key can use (names change over time, so they are read from the API). */
   async gemList() {
     if (this.gModels) return this.gModels;
-    const r = await fetch(GEM_API + 'models?pageSize=1000', { headers: { 'x-goog-api-key': this.state.gk } });
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+    const r = await fetch(GEM_API + 'models?pageSize=1000', { headers: { 'x-goog-api-key': this.state.gk }, signal: ac.signal }).catch(x => { throw { gem: 0, msg: x && x.name === 'AbortError' ? 'l’elenco dei modelli non è arrivato in 15 secondi' : String(x && x.message || x) }; }); clearTimeout(tm);
     if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
     const j = await r.json(), ver = n => (n.match(/gemini-([\d.]+)/) || [0, '0'])[1].split('.').map(Number);
     const ok = arr(j.models).filter(m => arr(m.supportedGenerationMethods).includes('generateContent') && /^models\/gemini-[\d.]+-flash(-lite)?$/.test(m.name));
@@ -1087,9 +1088,12 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     try {
       const list = await this.gemList(), order = this.gModel ? [this.gModel, ...list.filter(n => n !== this.gModel)] : list;
       let last = null;
-      for (const name of order.slice(0, 4)) {
-        const r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body });
-        if (r.status === 429 || r.status === 404 || r.status === 503) { last = { gem: r.status }; continue; }
+      for (const name of order.slice(0, 3)) {
+        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
+        try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body, signal: ac.signal }); }
+        catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { last = { gem: 0, msg: name.replace('models/', '') + ' non ha risposto in 25 secondi' }; if (this.gModel === name) this.gModel = null; continue; } throw x; }
+        clearTimeout(tm);
+        if (r.status === 429 || r.status === 404 || r.status === 503 || r.status === 500) { last = { gem: r.status, msg: await r.text().catch(() => '') }; continue; }
         if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
         const j = await r.json(), c = j.candidates && j.candidates[0];
         this.gModel = name; if (this.state.gName !== name || this.state.aiErr) this.setState({ gName: name, aiErr: '' });
@@ -1098,6 +1102,7 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
       }
       throw last || { gem: 0 };
     } catch (e) {
+      if (e && !e.gem && e.msg === undefined) e = { gem: 0, msg: String(e.message || e) };
       const st = e && e.gem, why = st === 400 && /API_KEY|api key/i.test(e.msg || '') || st === 401 ? 'Chiave Gemini non valida: controllala nelle impostazioni'
         : st === 403 && /REFERRER|referer/i.test(e.msg || '') ? 'Gemini: la chiave non accetta questo sito, controlla le restrizioni'
         : st === 403 ? 'La chiave Gemini non è abilitata: controllala in Google Cloud'
@@ -1167,7 +1172,7 @@ Italiano, niente emoji, niente markdown.`;
   async testAI() {
     if (this.state.aiTest === 'run') return;
     this.gModels = null; this.setState({ aiTest: 'run', aiErr: '' });
-    const to = new Promise((_, no) => setTimeout(() => no({ gem: 0, msg: 'nessuna risposta in 40 secondi' }), 40000));
+    const to = new Promise((_, no) => setTimeout(() => no({ gem: 0, msg: 'nessuna risposta in 90 secondi' }), 90000));
     try { await Promise.race([this.aiRaw('Rispondi solo con questo JSON: {"reply":"ok","actions":[]}', [{ role: 'user', content: 'prova' }], true), to]); this.setState({ aiErr: '', aiTest: 'ok' }); sfx('save'); this.flashToast('La chiave funziona ✓'); }
     catch (e) { this.setState(x => ({ aiTest: 'err', aiErr: x.aiErr || ('Nessuna risposta' + (e && e.msg ? ' — ' + e.msg : e && e.message ? ' — ' + e.message : '')) })); this.flashToast('La chiave non funziona: leggi il messaggio sotto'); }
   }
