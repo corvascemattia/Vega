@@ -1916,7 +1916,7 @@ ${String(doc || '').slice(0, 12000)}`;
           h('span', { style: { color: P.acc } }, '›'),
           this.inputEl({ fontSize: 14 }),
           h('div', { onClick: () => s.text.trim() ? this.submit() : this.startVoice(), role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600', { background: ph === 'listen' ? P.warn : P.ink, color: P.bg }) }, s.text.trim() ? 'INVIA' : ph === 'listen' ? 'STOP' : 'VOCE'))),
-      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.todayPane(), this.fieldPane(200), this.pane('obiettivi', 'sett. 49', this.targetRows(), { flex: 'none' })));
+      h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.pane('obiettivi settimanali', 'sett. ' + isoWeek(new Date()), this.targetRows(), { flex: 'none' }), this.habitsCard(), this.todayPane()));
   }
   deskCal() {
     const s = this.state, d = fromKey(s.sel);
