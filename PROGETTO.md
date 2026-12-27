@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 26 → 27) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-23` → `vega-24`).
+1. Aumentare `var V` nel loader di `index.html` (es. 27 → 28) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-24` → `vega-25`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -91,7 +91,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 ### Conversazione e stile (dalla v17)
 - `chatSheet()` (dalla v20 in stile minimal: carattere `SANS` = Inter, caricato in `index.html`) mostra lo storico (`chat`, ultimi 40 messaggi) con la risposta in arrivo (`chatQ` = domanda in corso). Si apre con STORICO (telefono in basso a sinistra, PC accanto al campo di testo), toccando la frase sotto il nucleo, oppure da sola sul telefono quando la risposta supera i 170 caratteri (`openChatAuto()`).
 - Una risposta resta a video per `readMs()`: 75 ms per carattere, almeno 10 s.
-- `aiSystem()` contiene le sezioni PARTNER STRATEGICO (insight, scenari con pro e contro, analisi critica delle abitudini rispetto agli obiettivi) e STILE (paragrafi separati da `\n\n`, niente elenchi). Anche il brief e la nota della riflessione quotidiana hanno un taglio strategico.
+- `aiSystem()` contiene le sezioni PARTNER STRATEGICO (insight, scenari con pro e contro, analisi critica delle abitudini rispetto agli obiettivi) e STILE (dalla v24: breve ed efficiente, di norma 1-3 frasi, niente riepiloghi né premesse). Anche il brief e la nota della riflessione quotidiana hanno un taglio strategico.
 
 ### VEGA modifica il proprio codice (dalla v16)
 - **Come funziona:** quando il proprietario chiede di cambiare l'app, l'AI della chat restituisce l'azione `{"type":"code","request":...}`. `codeStart()` legge `app.js`, `index.html` e `PROGETTO.md` dalla repository tramite le API di GitHub e chiede all'AI (modello completo, `codeSystem()`) delle sostituzioni `{find, replace}`. Poi controlla la proposta:
@@ -124,6 +124,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v24 | Testo dal vivo mentre parli (trascrizione parziale con Gemini Flash-Lite ogni 1,6 s, al massimo 12 per frase, sospesa per un minuto se arriva il limite); pulsante «Ferma» mentre ascolta; risposte brevi ed efficienti, senza riepiloghi (sezione STILE in `aiSystem()`) |
 | v23 | «Prova il microfono» in Impostazioni → Intelligenza artificiale: mostra versione, permesso, formato, volume, dimensione, conversione e trascrizione passo per passo (`micTest()`); il loader espone `window.__vegaV` |
 | v22 | Voce con Gemini: sul telefono (o quando il browser non riconosce la voce) VEGA registra con MediaRecorder, si ferma da sola dopo una pausa, converte in WAV 16 kHz e fa trascrivere a Gemini (`startRecord()`, `toWav()`, `transcribe()`); interruttore «Voce con Gemini» in Impostazioni → Intelligenza artificiale (`voiceG`, per dispositivo) |
 | v21 | Microfono sul telefono: niente secondo flusso audio per l'indicatore di livello sui dispositivi mobili (rubava il microfono al riconoscimento vocale), errori spiegati (permesso, nessun suono, rete), tolta la finta dettatura di frasi d'esempio quando la voce non è disponibile; avvisi visibili anche dentro la chat |

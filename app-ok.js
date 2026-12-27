@@ -950,20 +950,29 @@ class App extends React.Component {
     let mr; try { mr = new MediaRecorder(st, mime ? { mimeType: mime } : undefined); } catch (e) { st.getTracks().forEach(t => t.stop()); return this.flashToast('Il telefono non permette di registrare: usa il microfono della tastiera'); }
     const chunks = [], AC = window.AudioContext || window.webkitAudioContext, t0 = Date.now();
     let ac = null, voiced = 0, quietSince = 0;
-    const end = () => { cancelAnimationFrame(this.recRaf); clearTimeout(this.recMax); VOX.real = false; VOX.lvl = 0; try { ac && ac.close(); } catch (e) {} st.getTracks().forEach(t => t.stop()); };
+    const end = () => { cancelAnimationFrame(this.recRaf); clearTimeout(this.recMax); clearInterval(this.recLive); VOX.real = false; VOX.lvl = 0; try { ac && ac.close(); } catch (e) {} st.getTracks().forEach(t => t.stop()); };
     mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
       end(); this.recr = null;
       const blob = new Blob(chunks, { type: mr.mimeType || mime || 'audio/webm' });
       if (!voiced && Date.now() - t0 < 1500 || blob.size < 1500) { this.setState({ ph: 'idle', text: '' }); return this.flashToast('Non ho sentito niente: tocca e parla'); }
-      this.setState({ ph: 'think', text: '' });
+      this.setState({ ph: 'think' });
       try {
         const text = await this.transcribe(blob);
-        if (!text) { this.setState({ ph: 'idle' }); return this.flashToast('Non ho capito le parole: riprova un po’ più vicino al telefono'); }
+        if (!text) { this.setState({ ph: 'idle', text: '' }); return this.flashToast('Non ho capito le parole: riprova un po’ più vicino al telefono'); }
         this.setState({ text, ph: 'input' }, () => this.submit());
-      } catch (e) { this.setState({ ph: 'idle' }); this.flashToast(e && e.gem === 429 ? 'Gemini ha raggiunto il limite per ora: riprova tra poco' : 'Non sono riuscita a trascrivere la voce: riprova'); }
+      } catch (e) { this.setState({ ph: 'idle', text: '' }); this.flashToast(e && e.gem === 429 ? 'Gemini ha raggiunto il limite per ora: riprova tra poco' : 'Non sono riuscita a trascrivere la voce: riprova'); }
     };
     this.recr = mr; mr.start(250);
+    /* live text while speaking: the audio so far is transcribed every 1.6 s with the fastest model */
+    let busyP = false, nP = 0;
+    this.recLive = setInterval(async () => {
+      if (mr.state !== 'recording' || busyP || !voiced || nP >= 12 || Date.now() < (this.partialOff || 0)) return;
+      busyP = true; nP++;
+      try { const t = await this.transcribe(new Blob(chunks, { type: mr.mimeType || mime || 'audio/webm' }), true); if (t && this.recr === mr && mr.state === 'recording') this.setState({ text: t }); }
+      catch (e) { if (e && e.gem === 429) this.partialOff = Date.now() + 60000; }
+      busyP = false;
+    }, 1600);
     this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null });
     /* level for the core + automatic stop after a pause */
     if (AC) {
@@ -997,17 +1006,17 @@ class App extends React.Component {
     for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, out[i])); view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
     return new Blob([view], { type: 'audio/wav' });
   }
-  async transcribe(blob) {
+  async transcribe(blob, partial) {
     let wav = blob, mt = 'audio/wav';
     try { wav = await this.toWav(blob); } catch (e) { mt = (blob.type || 'audio/webm').split(';')[0]; }
     const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = ko; r.readAsDataURL(wav); });
-    const all = await this.gemList(), lite = all.filter(n => /lite/.test(n)), order = [...lite, ...all.filter(n => !/lite/.test(n))].slice(0, 3);
+    const all = await this.gemList(), lite = all.filter(n => /lite/.test(n)), order = [...lite, ...all.filter(n => !/lite/.test(n))].slice(0, partial ? 1 : 3);
     this.gNoThink = this.gNoThink || {}; let last = null;
     for (let qi = 0; qi < order.length; qi++) {
       const name = order[qi], g = { temperature: 0, maxOutputTokens: 600 };
       if (!this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' };
       const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mt, data: b64 } }, { text: 'Trascrivi parola per parola quello che dice questa registrazione, in italiano. Rispondi solo con la trascrizione, senza virgolette né commenti. Se non si sente nessuna parola, rispondi con un trattino: -' }] }], generationConfig: g });
-      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), partial ? 8000 : 25000); let r;
       try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body, signal: ac.signal }); }
       catch (x) { clearTimeout(tm); last = { gem: 0 }; continue; }
       clearTimeout(tm);
@@ -1179,9 +1188,9 @@ COME TI ADATTI A LUI
 - Quando scopri qualcosa di stabile e utile su di lui (preferenze, routine, vincoli, persone, gusti, anche il tipo di umorismo che gli piace) salvalo con "remember".
 
 PARTNER STRATEGICO
-Non sei un semplice registro di compiti: sei il suo partner strategico per crescere.
+Non sei un semplice registro di compiti: sei il suo partner strategico per crescere, ma parli poco e solo quando serve.
 - Collega sempre i dati ai suoi obiettivi (obiettivi settimanali, scadenze, esami, progetti, abitudini che vuole costruire, quello che sai dalla memoria) e chiediti cosa lo avvicina o lo allontana da essi.
-- Genera insight proattivi: tendenze nei numeri (sonno, lavoro concentrato, spese, allenamenti, abitudini), cause probabili, rischi in arrivo (settimane troppo piene, scadenze senza tempo dedicato, abitudini che stanno cedendo). Quando registri qualcosa, se è rilevante aggiungi in breve cosa significa rispetto ai suoi obiettivi.
+- Genera insight proattivi: tendenze nei numeri (sonno, lavoro concentrato, spese, allenamenti, abitudini), cause probabili, rischi in arrivo (settimane troppo piene, scadenze senza tempo dedicato, abitudini che stanno cedendo). Segnalali quando sono rilevanti per quello che chiede, non a ogni messaggio.
 - Quando c'è una decisione da prendere (come organizzare la settimana, cosa sacrificare, come preparare un esame) proponi due o tre scenari concreti, con i pro e i contro di ciascuno e quello che consiglieresti tu e perché.
 - Analizza le sue abitudini con spirito critico e onestà: riconosci i progressi, ma se qualcosa non funziona dillo chiaramente e proponi un correttivo pratico. Sincero, mai moralista.
 
@@ -1190,8 +1199,12 @@ ONESTÀ SU QUELLO CHE PUOI FARE
 - Le modifiche all'app passano solo dall'azione "code": la modifica viene preparata e mostrata a lui, e viene pubblicata solo se preme PUBBLICA; dopo circa un minuto basta ricaricare la pagina. Funziona bene per modifiche piccole e precise; per una riprogettazione grande consigliagli di chiederla un pezzo alla volta.
 - Se chiede perché una modifica non si vede, guarda in MODIFICHE AL CODICE: se non c'è, non è stata pubblicata (spiega l'errore se lo conosci e proponi di riprovare con una richiesta più piccola); se c'è, suggerisci di ricaricare con Ctrl+F5.
 
-STILE
-Italiano naturale, articolato e discorsivo, mai telegrafico. Ragiona come un consulente attento: spiega il perché delle cose, collega i fatti, arriva a una conclusione o a un consiglio. Organizza le risposte in paragrafi logici separati da una riga vuota (nel JSON usa \n\n): per domande, analisi, pianificazione e consigli di solito 2-4 paragrafi; per una semplice conferma di qualcosa che hai registrato basta un paragrafo breve, con un insight se utile. Niente emoji, niente markdown, niente elenchi puntati: la risposta viene anche letta ad alta voce. Sui suoi dati non inventare numeri o fatti: se un dato manca, dillo.
+STILE: BREVE ED EFFICIENTE
+- Rispondi a quello che chiede e basta. Di norma 1-3 frasi. Solo se chiede un'analisi, un piano, degli scenari o una spiegazione puoi arrivare a due paragrafi brevi (separati da \n\n nel JSON); mai di più.
+- Niente riepiloghi: non ripetere quello che vi siete già detti, le cose fatte in precedenza o i dati che lui conosce già. Niente premesse ("Ho guardato…", "Capisco…"), niente saluti a ogni messaggio, niente chiusure di cortesia o domande finali inutili.
+- Quando registri, sposti o cambi qualcosa, conferma in poche parole solo quello che hai appena fatto.
+- Un insight o un consiglio solo se è nuovo e utile adesso, in una frase.
+- Italiano naturale e diretto, niente emoji, niente markdown né elenchi puntati: la risposta viene anche letta ad alta voce. Sui suoi dati non inventare numeri o fatti: se un dato manca, dillo.
 
 Rispondi SEMPRE e SOLO con un oggetto JSON valido, senza testo fuori:
 {"reply":"quello che dici","actions":[...]}
@@ -1209,7 +1222,7 @@ Azioni possibili (anche più di una, oppure nessuna — per barzellette e chiacc
 - {"type":"remember","text":"fatto stabile su di lui"}; {"type":"forget","text":"parte del ricordo da togliere"}.
 - {"type":"open","panel":"index|deep|sleep|workout|spend|habits|tasks|notes|agenda","date":"YYYY-MM-DD opzionale"} apre una schermata quando chiede di vedere qualcosa.
 - {"type":"code","request":"descrizione chiara e completa della modifica"} quando chiede di cambiare l'app stessa (aspetto, testi, pulsanti, schermate, nuove funzioni). Non modifichi tu il codice qui: avvii una procedura che legge il codice, prepara la modifica e gliela mostra prima di pubblicarla. Nella reply digli che ci lavori e che gliela mostri prima di pubblicarla. Modifica dell'app ≠ registrare dati: per dati usa capture.
-Quando registri, sposti o cambi qualcosa, nella reply conferma chiaramente cosa hai fatto.`;
+`;
   }
   aiMessages(text) {
     const out = [];
@@ -1576,15 +1589,16 @@ ${String(doc || '').slice(0, 12000)}`;
     const s = this.state; if (!s.chatOpen) return null;
     const close = () => { this.chatStick = true; this.setState({ chatOpen: false }); };
     const msgs = arr(s.chat).slice(-40), busy = !!s.chatQ && (s.ph === 'think' || s.ph === 'speak');
-    const F = `font-family:${SANS}`, status = s.ph === 'think' ? 'Sto pensando' : s.ph === 'speak' ? 'Sta rispondendo' : s.ph === 'listen' ? 'Ti ascolto' : 'In ascolto';
+    const live = !busy && !!s.text && (s.ph === 'listen' || (s.ph === 'think' && !s.chatQ)), F = `font-family:${SANS}`, status = s.ph === 'think' && !s.chatQ && s.text ? 'Trascrivo' : s.ph === 'think' ? 'Sto pensando' : s.ph === 'speak' ? 'Sta rispondendo' : s.ph === 'listen' ? 'Ti ascolto' : 'In ascolto';
     const mine = (key, t) => h('p', { key, style: css(`margin:0;align-self:flex-end;max-width:82%;text-align:right;${F};font-size:15px;line-height:1.5;color:${P.dim};white-space:pre-line`) }, t);
     const hers = (key, t) => h('p', { key, style: css(`margin:0;align-self:flex-start;max-width:100%;${F};font-weight:300;font-size:17px;line-height:1.6;color:${P.ink};white-space:pre-line`) }, t);
     const day = ts => { const k = dkey(new Date(ts)); return k === todayKey() ? 'Oggi' : cap1(relDay(k)); };
     const rows = []; let lastDay = '';
     msgs.forEach((m, i) => { const d = m.ts ? day(m.ts) : ''; if (d && d !== lastDay) { lastDay = d; rows.push(h('span', { key: 'd' + i, style: css(`align-self:center;${F};font-size:12px;color:${P.mute};padding:6px 0 2px`) }, d)); } rows.push(m.r === 'u' ? mine(i, m.t) : hers(i, m.t)); });
+    if (live) rows.push(h('p', { key: 'live', 'aria-live': 'polite', style: css(`margin:0;align-self:flex-end;max-width:82%;text-align:right;font-family:${SANS};font-size:15px;line-height:1.5;color:${P.ink};opacity:.75`) }, s.text, h('span', { style: { animation: 'blink 1.4s steps(1) infinite' } }, ' ▍')));
     if (busy) { rows.push(mine('q', s.chatQ)); rows.push(s.ph === 'think' ? h('span', { key: 'a', style: css(`${F};font-size:17px;color:${P.mute};animation:blink 1.4s steps(1) infinite`) }, '···') : hers('a', this.line())); }
     const scrollRef = el => { if (el && this.chatStick !== false) el.scrollTop = el.scrollHeight; };
-    const send = () => { this.chatStick = true; s.text.trim() ? this.submit() : this.startVoice(); };
+    const listening = s.ph === 'listen', send = () => { this.chatStick = true; listening || !s.text.trim() ? this.startVoice() : this.submit(); };
     const panel = Object.assign({ width: '100%', maxWidth: s.desk ? 720 : 'none', height: s.desk ? '88vh' : '100%', display: 'flex', flexDirection: 'column', background: P.deep, overflow: 'hidden', animation: 'fadein .3s backwards' }, s.desk ? { border: `1px solid ${P.line2}`, borderRadius: 18 } : {});
     return h('div', { key: 'chat', style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40, background: s.desk ? 'rgba(7,7,5,.7)' : P.deep, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: s.desk ? 20 : 0 }, onClick: close },
       h('div', { onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': 'Conversazione con VEGA', style: panel },
@@ -1600,8 +1614,9 @@ ${String(doc || '').slice(0, 12000)}`;
         h('div', { style: css('padding:0 16px calc(env(safe-area-inset-bottom) + 14px)') },
           h('div', { style: css(`display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.035);border:1px solid ${P.line2};border-radius:28px;padding:6px 6px 6px 20px`) },
             this.inputEl({ fontSize: 16, fontFamily: SANS, fontWeight: 300 }),
-            h('button', { type: 'button', onClick: send, 'aria-label': s.text.trim() ? 'Invia' : 'Parla con VEGA', style: { width: 44, height: 44, flex: 'none', borderRadius: 22, border: 'none', background: s.ph === 'listen' ? P.warn : P.ink, color: P.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' } },
-              s.text.trim() ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M12 19V5M5 12l7-7 7 7' }))
+            h('button', { type: 'button', onClick: send, 'aria-label': listening ? 'Ferma l’ascolto' : s.text.trim() ? 'Invia' : 'Parla con VEGA', style: { width: 44, height: 44, flex: 'none', borderRadius: 22, border: 'none', background: listening ? P.warn : P.ink, color: P.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' } },
+              listening ? h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', 'aria-hidden': true }, h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2, fill: 'currentColor' }))
+              : s.text.trim() ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M12 19V5M5 12l7-7 7 7' }))
                 : h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', 'aria-hidden': true }, h('rect', { x: 9, y: 3.5, width: 6, height: 11, rx: 3 }), h('path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3' })))))));
   }
 
@@ -1816,7 +1831,7 @@ ${String(doc || '').slice(0, 12000)}`;
   line() {
     const s = this.state, ph = s.ph;
     if (ph === 'idle' && (s.rph || Date.now() < (s.rUntil || 0)) && s.rtext) return s.rtext;
-    return ph === 'think' ? '…' : ph === 'listen' ? (s.text || '…') : ((s.log.filter(l => l.t).slice(-1)[0] || { t: '' }).t.replace(/^VEGA › /, ''));
+    return ph === 'think' ? (!s.chatQ && s.text ? s.text : '…') : ph === 'listen' ? (s.text || '…') : ((s.log.filter(l => l.t).slice(-1)[0] || { t: '' }).t.replace(/^VEGA › /, ''));
   }
   inputEl(extra) {
     const s = this.state;
@@ -2203,7 +2218,7 @@ ${String(doc || '').slice(0, 12000)}`;
           h('span', { style: { color: P.acc } }, '›'),
           this.inputEl({ fontSize: 14 }),
           h('div', { onClick: () => this.setState({ chatOpen: true }), role: 'button', title: 'Storico della conversazione', style: st('cursor:pointer;padding:9px 10px;font-size:9.5px;letter-spacing:.16em;flex:none', { color: P.dim }) }, 'STORICO'),
-          h('div', { onClick: () => s.text.trim() ? this.submit() : this.startVoice(), role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600', { background: ph === 'listen' ? P.warn : P.ink, color: P.bg }) }, s.text.trim() ? 'INVIA' : ph === 'listen' ? 'STOP' : 'VOCE'))),
+          h('div', { onClick: () => ph !== 'listen' && s.text.trim() ? this.submit() : this.startVoice(), role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600', { background: ph === 'listen' ? P.warn : P.ink, color: P.bg }) }, ph === 'listen' ? 'STOP' : s.text.trim() ? 'INVIA' : 'VOCE'))),
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.nextPane(), this.quarterPane(), this.summaryPane()));
   }
   deskCal() {
