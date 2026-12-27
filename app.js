@@ -567,7 +567,6 @@ const quarterOf = d => { const y = d.getFullYear(), q = Math.floor(d.getMonth() 
 const timeMin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 
 const DEST = { Evento: 'aggiunto all’agenda', Attività: 'aggiunto alle attività', Spesa: 'registrato nelle spese', Nota: 'salvato nelle note', Abitudine: 'aggiunto alle abitudini', Misura: 'registrato' };
-const PHRASES = ['Palestra domani alle 18', 'Pranzo 12 euro', 'Ho dormito 7 ore', 'Quanto ho speso questa settimana?', 'Chiamare il dentista venerdì'];
 const PERSONA = {
   analyst: { label: 'Analista', hint: 'Prima i dati. Niente drammi, niente applausi.', wrap: t => t },
   coach: { label: 'Coach', hint: 'Diretto. Spinge quando cali.', wrap: t => t + ' Avanti così.' },
@@ -911,7 +910,7 @@ class App extends React.Component {
   }
   componentWillUnmount() { this.cloudStop(); clearInterval(this.tick); clearInterval(this.refl); clearInterval(this.cyc); this.stopMic(); window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey); this.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); }
   later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
-  flashToast(t) { this.setState({ toast: t, toastOn: true }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toastOn: false }), 1900); }
+  flashToast(t) { this.setState({ toast: t, toastOn: true }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toastOn: false }), Math.max(1900, String(t).length * 65)); }
   push(lines) { const ts = clock(new Date()); this.setState(s => ({ log: [...s.log, ...lines.map(l => ({ ts, ...l }))].slice(-14) })); }
   enterHome() {
     this.homeAt = Date.now();
@@ -941,27 +940,27 @@ class App extends React.Component {
     sfx('tap');
     window.speechSynthesis && window.speechSynthesis.cancel();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR && !this.srFailed) {
-      try {
-        const rec = new SR(); this.rec = rec;
-        rec.lang = 'it-IT'; rec.interimResults = true; rec.continuous = false;
-        let heard = false;
-        rec.onresult = e => { heard = true; kick(); this.setState({ text: Array.from(e.results).map(r => r[0].transcript).join('') }); };
-        rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.srFailed = true; this.rec = null; this.setState({ ph: 'idle' }, () => this.startVoice()); } };
-        rec.onend = () => { this.rec = null; if (heard && this.state.text.trim()) { this.setState({ ph: 'input' }, () => this.submit()); } else if (this.state.ph === 'listen') this.setState({ ph: 'idle', text: '' }); };
-        this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null });
-        rec.start(); this.startMic(); return;
-      } catch (e) { this.srFailed = true; }
-    }
-    // Fallback: simulated dictation of a sample phrase.
-    const full = PHRASES[s.n % PHRASES.length];
-    this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null, n: s.n + 1 });
-    let i = 0;
-    const iv = setInterval(() => {
-      i += 1; this.setState({ text: full.slice(0, i) }); if (/[aeiouàèéìòù]/i.test(full[i - 1] || '')) kick();
-      if (i >= full.length) { clearInterval(iv); this.later(() => this.submit(), 450); }
-    }, 50);
-    this.timers.push(iv);
+    if (!SR) { this.flashToast('Qui la voce non è disponibile: usa il microfono della tastiera'); if (!this.state.chatOpen) this.openType(); return; }
+    try {
+      const rec = new SR(); this.rec = rec;
+      rec.lang = 'it-IT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      let heard = false, failed = false;
+      rec.onresult = e => { heard = true; kick(); this.setState({ text: Array.from(e.results).map(r => r[0].transcript).join('') }); };
+      rec.onerror = e => {
+        failed = true; const er = e && e.error;
+        const why = er === 'not-allowed' || er === 'service-not-allowed' ? 'Microfono bloccato: consentilo per questo sito nelle impostazioni del browser'
+          : er === 'no-speech' ? 'Non ho sentito niente: tocca e parla subito dopo il suono'
+          : er === 'audio-capture' ? 'Non trovo il microfono: forse lo sta usando un’altra app'
+          : er === 'network' ? 'Per la voce serve la connessione a internet'
+          : er === 'aborted' ? '' : 'La voce non ha funzionato' + (er ? ' (' + er + ')' : '') + ': riprova';
+        if (why) this.flashToast(why);
+      };
+      rec.onend = () => { this.rec = null; if (heard && this.state.text.trim()) { this.setState({ ph: 'input' }, () => this.submit()); } else if (this.state.ph === 'listen') { if (!failed) this.flashToast('Non ho sentito niente: riprova'); this.setState({ ph: 'idle', text: '' }); } };
+      this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null });
+      rec.start();
+      /* the level meter opens its own microphone stream: phones give the mic to only one listener, so there it would silence the recognition */
+      if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) this.startMic();
+    } catch (e) { this.rec = null; this.setState({ ph: 'idle' }); this.flashToast('La voce non è partita: riprova, oppure usa il microfono della tastiera'); }
   }
 
   submit() {
@@ -1472,7 +1471,8 @@ ${String(doc || '').slice(0, 12000)}`;
           h('button', { type: 'button', onClick: close, 'aria-label': 'Chiudi la conversazione', style: { width: 44, height: 44, border: 'none', background: 'none', color: P.dim, fontSize: 18, cursor: 'pointer' } }, '✕')),
         h('div', { style: css('display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 0 8px;flex:none') },
           h('div', { style: { width: 120, height: 120 } }, h(Core, { key: 'chatcore', size: 120, count: 520, state: CORE_ST[s.ph !== 'idle' ? s.ph : 'idle'], calm: s.calm })),
-          h('span', { style: css(`display:flex;align-items:center;gap:7px;${F};font-size:12px;color:${P.mute}`) }, h('span', { style: { width: 6, height: 6, borderRadius: 3, background: P.acc, animation: 'nowpulse 2s ease-in-out infinite' } }), status)),
+          h('span', { style: css(`display:flex;align-items:center;gap:7px;${F};font-size:12px;color:${P.mute}`) }, h('span', { style: { width: 6, height: 6, borderRadius: 3, background: P.acc, animation: 'nowpulse 2s ease-in-out infinite' } }), status),
+          s.toastOn && s.toast && h('span', { role: 'status', style: css(`${F};font-size:12.5px;line-height:1.5;color:${P.ink};text-align:center;max-width:300px;padding:6px 12px;border:1px solid ${P.line2};border-radius:14px;animation:fadein .25s both`) }, s.toast)),
         h('div', { ref: scrollRef, onScroll: e => { const el = e.currentTarget; this.chatStick = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }, style: css('flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 24px 18px;display:flex;flex-direction:column;gap:18px') },
           !rows.length ? h('p', { style: css(`margin:auto;text-align:center;${F};font-weight:300;font-size:16px;line-height:1.6;color:${P.mute}`) }, 'Chiedimi qualcosa.\nQui resta tutta la conversazione.') : rows),
         h('div', { style: css('padding:0 16px calc(env(safe-area-inset-bottom) + 14px)') },

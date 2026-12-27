@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 23 → 24) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-20` → `vega-21`).
+1. Aumentare `var V` nel loader di `index.html` (es. 24 → 25) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-21` → `vega-22`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -124,6 +124,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v21 | Microfono sul telefono: niente secondo flusso audio per l'indicatore di livello sui dispositivi mobili (rubava il microfono al riconoscimento vocale), errori spiegati (permesso, nessun suono, rete), tolta la finta dettatura di frasi d'esempio quando la voce non è disponibile; avvisi visibili anche dentro la chat |
 | v20 | Conversazione ridisegnata (stile «Orbita»): schermata intera con il nucleo piccolo in alto e lo stato, testo senza fumetti (domande a destra, risposte di VEGA in Inter leggero), campo arrotondato con microfono/invio. Il resto dell'interfaccia resta com'è |
 | v19 | Nuovo cruscotto (colonna destra del PC e in cima alla Review del telefono): Prossimo passo (`nextStep()`), Cruscotto del trimestre con obiettivi (`quarters`, azione AI `qgoal`) e numeri del trimestre, Sintesi (insight, obiettivi settimanali, abitudini di oggi spuntabili) |
 | v18 | VEGA onesta sulle sue capacità (non dice di aver fatto cose che non può fare), conosce lo stato delle modifiche al codice (`codeLog`, `codeFail`), errori chiari quando una modifica non riesce (limite gratuito, tempo), al massimo 2 modelli per tentativo di modifica |
