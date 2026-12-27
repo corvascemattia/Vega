@@ -39,8 +39,27 @@ const hueHex = hue => { const c = hsl2rgb(hue, rgb2hsl(0xcf, 0xe0, 0x6a)[1], rgb
   if (window.CanvasGradient) { const a = CanvasGradient.prototype.addColorStop; CanvasGradient.prototype.addColorStop = function (o, c) { return a.call(this, o, recolor(c)); }; }
 })();
 const recolorStyle = o => { let v = RS.get(o); if (!v) { v = {}; for (const k in o) v[k] = recolor(o[k]); RS.set(o, v); } return v; };
+/* Everyday type: labels written in CAPITALS are shown in sentence case, without the wide letter spacing. */
+const KEEP_UP = /^(VEGA|Q[1-4]|AI|IA|PC|OS|KB|OK)$/;
+const softCache = new Map();
+const soft = x => {
+  if (typeof x !== 'string' || x.length < 3 || /[a-zà-ÿ]/.test(x) || !/[A-ZÀ-Þ][A-ZÀ-Þ]/.test(x) || x === 'VEGA') return x;
+  let v = softCache.get(x); if (v) return v;
+  v = x.toLowerCase().replace(/[a-zà-ÿ0-9]+/g, w => KEEP_UP.test(w.toUpperCase()) ? w.toUpperCase() : w).replace(/[a-zà-ÿ]/, m => m.toUpperCase());
+  softCache.set(x, v); return v;
+};
+const softStyles = new WeakMap();
+const softStyle = o => {
+  let v = softStyles.get(o); if (v) return v;
+  const ls = o.letterSpacing, wide = typeof ls === 'string' && /em$/.test(ls) && parseFloat(ls) > .05, up = o.textTransform === 'uppercase';
+  v = wide || up ? Object.assign({}, o, wide ? { letterSpacing: '.01em' } : null, up ? { textTransform: 'none' } : null) : o;
+  softStyles.set(o, v); return v;
+};
 const h = (t, p, ...c) => {
-  if (SHIFT && typeof t === 'string' && p && p.style && !p['data-raw']) p = Object.assign({}, p, { style: recolorStyle(p.style) });
+  const up0 = p && p.style && p.style.textTransform === 'uppercase';
+  if (typeof t === 'string' && p && p.style && !p['data-raw']) { const brand = c.length === 1 && c[0] === 'VEGA'; p = Object.assign({}, p, { style: SHIFT ? recolorStyle(brand ? p.style : softStyle(p.style)) : brand ? p.style : softStyle(p.style) }); }
+  const wasUp = up0;
+  if (typeof t === 'string') for (let i = 0; i < c.length; i++) if (typeof c[i] === 'string') { let x = soft(c[i]); if (/^\d+([.,]\d+)?H$/.test(x)) x = x.slice(0, -1) + 'h'; else if (wasUp && i === 0) x = x.replace(/^[a-zà-ÿ]/, m => m.toUpperCase()); c[i] = x; }
   return React.createElement(t, p, ...c);
 };
 
@@ -95,7 +114,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || 
 /* Palette (the original VEGA colours). */
 const P = { bg: '#0c0d07', deep: '#070705', ink: '#e9ecd2', hi: '#f3f5e2', acc: '#cfe06a', dim: '#9da082', mute: '#6a6d55', faint: '#5a5d48', line: '#26281c', line2: '#2c2e1f', row: '#1c1e14', warn: '#ff8a66', rgb: '207,224,106' };
 const FIELD_THEME = { acc: P.acc, rgb: P.rgb, mute: P.mute };
-const BIG_H = "'Big Shoulders Display', sans-serif", BIG_T = "'IBM Plex Mono', monospace";
+const BIG_H = "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif", BIG_T = "'IBM Plex Mono', monospace";
 const SANS = "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif"; /* the conversation's reading face */
 let BIG = BIG_H, THEME = 'holo';
 const pad2 = n => String(n).padStart(2, '0');
@@ -305,7 +324,7 @@ class Field extends React.Component {
     x.clearRect(0, 0, W, H);
     // grid + right axis
     x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
-    x.font = '8px "IBM Plex Mono", monospace'; x.textAlign = 'right';
+    x.font = '9px Inter, system-ui, sans-serif'; x.textAlign = 'right';
     for (let i = 1; i < 10; i++) {
       const y = H * (1 - i / 10);
       x.fillStyle = 'rgba(255,255,255,.035)'; x.fillRect(0, y, W - 26, 1);
@@ -399,7 +418,7 @@ class Stream extends React.Component {
     }
     // data points
     x.globalCompositeOperation = 'source-over';
-    x.font = "10px 'IBM Plex Mono', monospace"; x.textAlign = 'center';
+    x.font = "11px Inter, system-ui, sans-serif"; x.textAlign = 'center';
     d.forEach((v, i) => {
       const t = i / n; if (t > grow + 1e-6) return;
       const px = X(t), py = this.y(t, T), on = i === hi;
@@ -513,7 +532,7 @@ class Radar extends React.Component {
       h('polygon', { points: poly(areas.map(a => a[1])), style: Object.assign({ fill: `rgba(${P.rgb},.16)`, stroke: P.acc, strokeWidth: 1.6, filter: `drop-shadow(0 0 6px rgba(${P.rgb},.5))` }, grow) }),
       areas.map((a, i) => { const [x, y] = pt(i, a[1]); return h('circle', { key: 'p' + i, cx: x, cy: y, r: 3.2, style: Object.assign({ fill: a[2] ? P.warn : P.hi }, grow) }); }),
       areas.map((a, i) => { const [x, y] = pt(i, 128), anchor = Math.abs(x - cx) < 8 ? 'middle' : x < cx ? 'end' : 'start';
-        return h('text', { key: 'l' + i, x, y: y + 3, textAnchor: anchor, style: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: P.dim, letterSpacing: '.04em' } }, a[0].toUpperCase() + ' ', h('tspan', { style: { fill: a[2] ? P.warn : P.hi } }, a[1] + '%')); }));
+        return h('text', { key: 'l' + i, x, y: y + 3, textAnchor: anchor, style: { fontFamily: "Inter, system-ui, sans-serif", fontSize: 10, fill: P.dim, letterSpacing: '.04em' } }, a[0].toUpperCase() + ' ', h('tspan', { style: { fill: a[2] ? P.warn : P.hi } }, a[1] + '%')); }));
   }
 }
 
@@ -694,7 +713,7 @@ const SU0 = () => ({ name: '', deep: 15, sleep: 7.5, workouts: 3, budget: 200, h
 const AREA_OPEN = (k, w, back) => k === 'habits' ? { t: 'habits', w, back } : { t: 'metric', k: k === 'workouts' ? 'workout' : k, w, back };
 
 /* ───────────────────────── App ───────────────────────── */
-const LBL = 'font-size:8.5px;letter-spacing:.18em;text-transform:uppercase;color:' + P.mute;
+const LBL = 'font-size:11.5px;font-weight:500;letter-spacing:.01em;color:' + P.mute;
 const rise = i => ({ animation: `rise .5s ${i * .06}s both` });
 
 class App extends React.Component {
@@ -702,7 +721,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', voiceG: null, micLog: [], micRun: false, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', voiceG: null, memOpen: false, memIn: '', micLog: [], micRun: false, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -1172,7 +1191,7 @@ SCHEMI NOTATI NEI SUOI DATI:
 ${this.lifePatterns()}
 ULTIME VOCI REGISTRATE (le più recenti prima):
 ${recent || 'nessuna'}
-COSE CHE SAI DI LUI (memoria a lungo termine, aggiornata ogni giorno):
+COSE CHE SAI DI LUI (memoria a lungo termine: usala in silenzio per capire e decidere meglio; citala solo quando è davvero pertinente, non elencarla e non ripeterla):
 ${arr(s.memory).map(m => '- ' + m.t).join('\n') || 'ancora niente'}
 ${(() => { const Q = this.focusQuarter(), g = this.qGoals(Q.key); return 'OBIETTIVI DEL TRIMESTRE ' + Q.label + (Q.upcoming ? ' (inizia il ' + dkey(Q.start) + ')' : '') + ':\n' + (g.map(x => '- ' + x.t + ' (' + (x.p || 0) + '%)').join('\n') || 'nessuno') + '\n'; })()}MODIFICHE AL CODICE DELL'APP (pubblicate da te dopo la sua conferma):
 ${arr(s.codeLog).slice(0, 5).map(e => '- ' + relDay(dkey(new Date(e.ts))) + ': ' + e.summary).join('\n') || 'nessuna'}${s.codeFail ? '\nULTIMA RICHIESTA DI MODIFICA NON RIUSCITA: «' + s.codeFail.req + '» — ' + s.codeFail.err : ''}${s.code && (s.code.phase === 'work' || s.code.phase === 'review') ? '\nMODIFICA IN CORSO: «' + s.code.req + '» (' + (s.code.phase === 'review' ? 'pronta, aspetta che lui prema PUBBLICA' : 'la sto preparando') + ')' : ''}`;
@@ -1385,6 +1404,7 @@ Italiano, niente emoji, niente markdown.`;
       const old = new Map(arr(this.state.memory).map(x => [x.t.toLowerCase(), x]));
       let mem = arr(j.memory).filter(t => typeof t === 'string' && t.trim()).slice(0, 30).map(t => { t = cap1(t.trim()); const o = old.get(t.toLowerCase()); return o || { id: uid(), t, ts: Date.now() }; });
       if (!mem.length) mem = arr(this.state.memory);
+      const have = new Set(mem.map(x => x.t.toLowerCase())); arr(this.state.memory).forEach(x => { if (x.me && !have.has(x.t.toLowerCase())) mem.push(x); }); /* what he added by hand stays */
       const note = { day: tk, by: DEV, brief: String(j.brief || '').trim(), note: String(j.note || '').trim() };
       this.setState({ memory: mem, aiNote: note });
       if (note.brief && this.state.briefing && this.state.screen === 'home' && this.state.ph === 'idle') { this.push([{ t: note.brief, ink: '#cfe06a' }]); this.setState({ lineUntil: Date.now() + 9000 }); }
@@ -1786,12 +1806,24 @@ ${String(doc || '').slice(0, 12000)}`;
         s.aiTest === 'run' && h('span', { style: css(`font-size:11px;color:${P.dim}`) }, 'Sto chiedendo a Google, può volerci qualche secondo…'),
         s.aiTest === 'ok' && !s.aiErr && h('span', { style: css(`font-size:11.5px;color:${P.acc}`) }, '✓ Funziona' + (s.gName && !cl ? ' · ' + s.gName.replace('models/', '') : ''))),
       s.aiErr && h('span', { key: 'e', style: css(`font-size:10.5px;line-height:1.6;color:${P.warn};word-break:break-word`) }, 'Risposta di Google: ' + s.aiErr),
-      on && h('span', { key: 'r', onClick: () => this.saveKey(''), role: 'button', style: { cursor: 'pointer', fontSize: 11, color: P.warn, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Rimuovi la chiave'),
-      h('div', { key: 'm', style: css(`display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:10px;border-top:1px solid ${P.row}`) },
-        this.head('COSA SA DI TE · ' + mem.length, arr(s.chat).length ? 'NUOVA CONVERSAZIONE' : null, () => { this.setState({ chat: [] }); this.flashToast('Conversazione azzerata, i ricordi restano'); }),
-        !mem.length ? this.empty(this.aiOn() ? 'Ancora niente. Parlale di te: impara man mano.' : 'La memoria si riempie quando l’intelligenza artificiale è attiva.') :
-          mem.map(m => h('div', { key: m.id, style: css(`display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid ${P.row};font-size:12px;line-height:1.5`) }, h('span', { style: { flex: 1, color: P.ink } }, m.t),
-            h('span', { onClick: () => this.setState(x => ({ memory: arr(x.memory).filter(y => y.id !== m.id) })), role: 'button', 'aria-label': 'Dimentica', style: { cursor: 'pointer', color: P.faint, fontSize: 15, lineHeight: 1 } }, '×')))));
+      on && h('span', { key: 'r', onClick: () => this.saveKey(''), role: 'button', style: { cursor: 'pointer', fontSize: 11, color: P.warn, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Rimuovi la chiave'));
+  }
+  /* Memory: what VEGA keeps about him, closed until opened so it isn't on screen every time. */
+  memBlock() {
+    const s = this.state, mem = arr(s.memory), open = !!s.memOpen;
+    const add = () => { const t = cap1(String(s.memIn || '').trim()); if (!t) return; this.setState(x => ({ memory: [{ id: uid(), t, ts: Date.now(), me: true }, ...arr(x.memory)], memIn: '' })); };
+    return h('div', { key: 'mem', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${P.line2}`, borderRadius: 12 }, this.glass()) },
+      h('div', { onClick: () => this.setState({ memOpen: !open }), role: 'button', 'aria-expanded': open, style: css('display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer') },
+        h('span', { style: css(`font-size:13px;font-weight:500;color:${P.ink}`) }, 'Memoria'),
+        h('span', { style: css(`font-size:12px;color:${P.mute}`) }, (mem.length ? mem.length + (mem.length === 1 ? ' ricordo' : ' ricordi') : 'vuota') + (open ? '  ▴' : '  ▾'))),
+      !open && h('span', { style: css(`font-size:11.5px;line-height:1.6;color:${P.dim}`) }, 'Quello che VEGA tiene a mente di te per risponderti meglio. Lo usa in silenzio, senza ripetertelo.'),
+      open && h('div', { style: css('display:flex;gap:8px;align-items:center') },
+        h('input', { value: s.memIn || '', onChange: e => this.setState({ memIn: e.target.value }), onKeyDown: e => { if (e.key === 'Enter') add(); }, placeholder: 'Aggiungi qualcosa da ricordare…', 'aria-label': 'Nuovo ricordo', style: st(`flex:1;min-width:0;background:transparent;border:1px solid ${P.line2};border-radius:8px;padding:9px 11px;font-size:13px;outline:none`, { color: P.ink, fontFamily: SANS }) }),
+        this.btn('AGGIUNGI', add)),
+      open && (!mem.length ? this.empty(this.aiOn() ? 'Ancora niente. Parlale di te: impara man mano, oppure aggiungi tu.' : 'La memoria si riempie quando l’intelligenza artificiale è attiva, oppure aggiungi tu.') :
+        h('div', { style: css('display:flex;flex-direction:column') }, mem.map(m => h('div', { key: m.id, style: css(`display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid ${P.row};font-size:13px;line-height:1.5`) }, h('span', { style: { flex: 1, color: P.ink, fontFamily: SANS } }, m.t),
+          h('span', { onClick: () => this.setState(x => ({ memory: arr(x.memory).filter(y => y.id !== m.id) })), role: 'button', 'aria-label': 'Dimentica', style: { cursor: 'pointer', color: P.faint, fontSize: 17, lineHeight: 1 } }, '×'))))),
+      open && arr(s.chat).length > 0 && h('span', { onClick: () => { this.setState({ chat: [] }); this.flashToast('Conversazione azzerata, i ricordi restano'); }, role: 'button', style: { cursor: 'pointer', fontSize: 11.5, color: P.dim, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Azzera la conversazione (i ricordi restano)'));
   }
   readMs(t) { return Math.max(10000, String(t || '').length * 75); } /* time to read a reply before it fades */
   speak(full, fromAI, instant) {
@@ -1973,6 +2005,7 @@ ${String(doc || '').slice(0, 12000)}`;
     return [
       this.accountBlock(),
       this.aiBlock(),
+      this.memBlock(),
       this.codeBlock(),
       this.tapCard('pf', () => this.openDetail({ t: 'profile' }), [
         h('div', { key: 'h' }, this.head('PROFILO', 'MODIFICA ›')),
@@ -2147,7 +2180,7 @@ ${String(doc || '').slice(0, 12000)}`;
     return h('section', { key: key || title, style: Object.assign(st(`position:relative;border:1px solid ${P.line2};border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden`, this.glass()), style) },
       this.corners(),
       h('div', { style: css(`position:relative;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid ${P.row}`) }, this.ticks(),
-        h('span', { style: css(LBL + ';color:' + P.dim) }, h('span', { style: { color: P.acc } }, '● '), h(Decode, { text: title })), right != null && h('span', { style: css(LBL) }, right)),
+        h('span', { style: css(LBL + ';color:' + P.dim) }, h('span', { style: { color: P.acc } }, '● '), h(Decode, { text: cap1(title) })), right != null && h('span', { style: css(LBL) }, right)),
       h('div', { style: css('padding:12px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto') }, body));
   }
   deskHeader() {
@@ -2156,7 +2189,7 @@ ${String(doc || '').slice(0, 12000)}`;
     const metrics = [['index', 'INDICE', W.index == null ? '—' : String(W.index), W.index != null && W0.index != null ? [(W.index >= W0.index ? '▲' : '▼') + Math.abs(W.index - W0.index), W.index >= W0.index ? P.acc : P.warn] : ['', P.mute]],
       ['deep', 'LAVORO', hrs(W.S.deep).toUpperCase(), dlt('deep', hrs, 1)], ['sleep', 'SONNO', W.sleepAvg == null ? '—' : hrs(W.sleepAvg).toUpperCase(), dlt('sleep', v => fmtN(v * 60, 0) + 'm', 1)], ['spend', 'SPESE', euro(W.S.spend), dlt('spend', v => euro(v), 0)]];
     return h('header', { style: css(`display:flex;align-items:center;gap:24px;padding:0 24px;border-bottom:1px solid ${P.line}`) },
-      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, h(Decode, { text: 'VEGA', dur: 900 })), h('span', { style: css(LBL) }, (s.profile && s.profile.name ? s.profile.name.toLowerCase() + ' · ' : '') + 'sett. ' + isoWeek(new Date()))),
+      h('div', { style: css('display:flex;align-items:baseline;gap:10px') }, h('span', { style: css(`font:500 32px/1 ${BIG};letter-spacing:.16em;color:${P.hi}`) }, h(Decode, { text: 'VEGA', dur: 900 })), h('span', { style: css(LBL) }, (s.profile && s.profile.name ? s.profile.name + ' · ' : '') + 'sett. ' + isoWeek(new Date()))),
       h('nav', { style: css('display:flex;gap:4px') }, nav.map(([k, l]) => h('div', { key: k, onClick: () => this.go(k), role: 'button', 'aria-current': s.screen === k ? 'page' : undefined, style: st('cursor:pointer;padding:8px 12px;border-radius:7px;font-size:10px;letter-spacing:.18em;transition:all .2s', Object.assign({ background: s.screen === k ? P.ink : 'transparent', color: s.screen === k ? P.bg : P.mute }, this.navFx(k))) }, l))),
       h('div', { style: css('display:flex;gap:6px;margin-left:auto') }, metrics.map(([k, l, v, [d, c]]) => h('div', { key: k, className: 'tap', onClick: () => this.openDetail(k === 'index' ? { t: 'index', w: 0 } : { t: 'metric', k, w: 0 }), role: 'button', title: 'Apri il dettaglio', style: css('cursor:pointer;display:flex;flex-direction:column;gap:1px;padding:6px 9px;border-radius:8px;border:1px solid transparent') },
         h('span', { style: css(LBL) }, l), h('span', { style: css('display:flex;gap:6px;align-items:baseline') }, h('span', { style: css(`font:500 22px/1 ${BIG};color:${P.hi}`) }, v), h('span', { style: st('font-size:9.5px', { color: c }) }, d))))),

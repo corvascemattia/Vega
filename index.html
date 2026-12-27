@@ -26,10 +26,10 @@
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <title>VEGA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
   html, body { background: #070705; }
-  body { margin: 0; min-height: 100%; font-family: 'IBM Plex Mono', ui-monospace, monospace; color: #e9ecd2; }
+  body { margin: 0; min-height: 100%; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; color: #e9ecd2; }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #f3f5e2; border: 3px solid #070705; box-shadow: 0 0 0 1px #f3f5e2; }
   input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #f3f5e2; border: 3px solid #070705; }
   a { color: #cfe06a; } a:hover { color: #f3f5e2; }
@@ -92,7 +92,7 @@
 /* VEGA loader with safe mode: if the app does not start (for example after a code change made by VEGA),
    it reloads with ?safe=1 and runs app-ok.js, the last version that worked. Keep "var V" on one line: VEGA bumps it. */
 (function () {
-  var V = 27;
+  var V = 28;
   window.__vegaV = V;
   var safe = /[?&]safe=1/.test(location.search), err = false;
   window.__vegaSafe = safe;

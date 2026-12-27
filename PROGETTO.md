@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 27 → 28) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-24` → `vega-25`).
+1. Aumentare `var V` nel loader di `index.html` (es. 28 → 29) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-25` → `vega-26`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -124,6 +124,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v25 | Carattere quotidiano: Inter in tutta l'app al posto di IBM Plex Mono e Big Shoulders; le etichette scritte in MAIUSCOLO nel codice vengono mostrate in minuscolo con iniziale maiuscola e senza spaziatura larga (`soft()` e `softStyle()` dentro `h()`; restano maiuscole VEGA, Q1-Q4, AI, PC). Sezione «Memoria» nelle impostazioni (`memBlock()`), chiusa finché non la apri: ricordi da aggiungere a mano (`me: true`, mai cancellati dalla riflessione quotidiana) o da togliere; VEGA usa la memoria in silenzio |
 | v24 | Testo dal vivo mentre parli (trascrizione parziale con Gemini Flash-Lite ogni 1,6 s, al massimo 12 per frase, sospesa per un minuto se arriva il limite); pulsante «Ferma» mentre ascolta; risposte brevi ed efficienti, senza riepiloghi (sezione STILE in `aiSystem()`) |
 | v23 | «Prova il microfono» in Impostazioni → Intelligenza artificiale: mostra versione, permesso, formato, volume, dimensione, conversione e trascrizione passo per passo (`micTest()`); il loader espone `window.__vegaV` |
 | v22 | Voce con Gemini: sul telefono (o quando il browser non riconosce la voce) VEGA registra con MediaRecorder, si ferma da sola dopo una pausa, converte in WAV 16 kHz e fa trascrivere a Gemini (`startRecord()`, `toWav()`, `transcribe()`); interruttore «Voce con Gemini» in Impostazioni → Intelligenza artificiale (`voiceG`, per dispositivo) |
