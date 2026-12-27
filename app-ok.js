@@ -560,6 +560,7 @@ const fmtN = (v, d = 1) => (Math.round((+v || 0) * Math.pow(10, d)) / Math.pow(1
 const euro = v => '€' + fmtN(v, 2).replace(/,(\d)$/, ',$10');
 const hrs = v => fmtN(v) + 'h';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const normStr = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const cap1 = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const timeMin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 
@@ -700,7 +701,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -710,7 +711,7 @@ class App extends React.Component {
     try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; this.state.gh = localStorage.getItem(GH_KEY) || ''; } catch (e) {}
     this.state.codeLog = arr(this.state.codeLog);
     this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
-    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i); this.state.checks = this.state.checks || {};
+    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && normStr(y.name) === normStr(x.name)) === i); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
@@ -1040,7 +1041,9 @@ ${this.lifePatterns()}
 ULTIME VOCI REGISTRATE (le più recenti prima):
 ${recent || 'nessuna'}
 COSE CHE SAI DI LUI (memoria a lungo termine, aggiornata ogni giorno):
-${arr(s.memory).map(m => '- ' + m.t).join('\n') || 'ancora niente'}`;
+${arr(s.memory).map(m => '- ' + m.t).join('\n') || 'ancora niente'}
+MODIFICHE AL CODICE DELL'APP (pubblicate da te dopo la sua conferma):
+${arr(s.codeLog).slice(0, 5).map(e => '- ' + relDay(dkey(new Date(e.ts))) + ': ' + e.summary).join('\n') || 'nessuna'}${s.codeFail ? '\nULTIMA RICHIESTA DI MODIFICA NON RIUSCITA: «' + s.codeFail.req + '» — ' + s.codeFail.err : ''}${s.code && (s.code.phase === 'work' || s.code.phase === 'review') ? '\nMODIFICA IN CORSO: «' + s.code.req + '» (' + (s.code.phase === 'review' ? 'pronta, aspetta che lui prema PUBBLICA' : 'la sto preparando') + ')' : ''}`;
   }
   aiSystem() {
     const s = this.state, pr = s.profile || {};
@@ -1058,6 +1061,11 @@ Non sei un semplice registro di compiti: sei il suo partner strategico per cresc
 - Genera insight proattivi: tendenze nei numeri (sonno, lavoro concentrato, spese, allenamenti, abitudini), cause probabili, rischi in arrivo (settimane troppo piene, scadenze senza tempo dedicato, abitudini che stanno cedendo). Quando registri qualcosa, se è rilevante aggiungi in breve cosa significa rispetto ai suoi obiettivi.
 - Quando c'è una decisione da prendere (come organizzare la settimana, cosa sacrificare, come preparare un esame) proponi due o tre scenari concreti, con i pro e i contro di ciascuno e quello che consiglieresti tu e perché.
 - Analizza le sue abitudini con spirito critico e onestà: riconosci i progressi, ma se qualcosa non funziona dillo chiaramente e proponi un correttivo pratico. Sincero, mai moralista.
+
+ONESTÀ SU QUELLO CHE PUOI FARE
+- Agisci sul mondo SOLO con le azioni elencate sotto. Non puoi svuotare cache, forzare aggiornamenti, fare deploy, fare debug, ricaricare l'app o toccare il codice direttamente. Non dire mai di aver fatto qualcosa che non corrisponde a un'azione inclusa in questa stessa risposta, e non promettere cose che non puoi fare.
+- Le modifiche all'app passano solo dall'azione "code": la modifica viene preparata e mostrata a lui, e viene pubblicata solo se preme PUBBLICA; dopo circa un minuto basta ricaricare la pagina. Funziona bene per modifiche piccole e precise; per una riprogettazione grande consigliagli di chiederla un pezzo alla volta.
+- Se chiede perché una modifica non si vede, guarda in MODIFICHE AL CODICE: se non c'è, non è stata pubblicata (spiega l'errore se lo conosci e proponi di riprovare con una richiesta più piccola); se c'è, suggerisci di ricaricare con Ctrl+F5.
 
 STILE
 Italiano naturale, articolato e discorsivo, mai telegrafico. Ragiona come un consulente attento: spiega il perché delle cose, collega i fatti, arriva a una conclusione o a un consiglio. Organizza le risposte in paragrafi logici separati da una riga vuota (nel JSON usa \n\n): per domande, analisi, pianificazione e consigli di solito 2-4 paragrafi; per una semplice conferma di qualcosa che hai registrato basta un paragrafo breve, con un insight se utile. Niente emoji, niente markdown, niente elenchi puntati: la risposta viene anche letta ad alta voce. Sui suoi dati non inventare numeri o fatti: se un dato manca, dillo.
@@ -1142,7 +1150,7 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma chiaramente cosa 
       const list = fast ? [...lite, ...full] : [...full, ...lite], pick = this.gModel && /lite/.test(this.gModel) === fast && list.includes(this.gModel) ? this.gModel : null;
       const order = pick ? [pick, ...list.filter(n => n !== pick)] : list;
       let last = null;
-      const queue = order.slice(0, 4);
+      const queue = order.slice(0, opt.models || 4);
       for (let qi = 0; qi < queue.length; qi++) { const name = queue[qi]; tried.push(name.replace('models/', ''));
         const ac = new AbortController(), tm = setTimeout(() => ac.abort(), opt.timeout || 25000); let r;
         try { r = await fetch(GEM_API + name + (onDelta ? ':streamGenerateContent?alt=sse' : ':generateContent'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body: bodyFor(name), signal: ac.signal }); }
@@ -1304,13 +1312,13 @@ Italiano, niente emoji, niente markdown.`;
       head = await this.ghHead();
       [app, index] = await Promise.all([this.ghFile('app.js', head), this.ghFile('index.html', head)]);
       doc = await this.ghFile('PROGETTO.md', head).catch(() => '');
-    } catch (e) { return this.codeOpen({ phase: 'error', err: 'Non riesco a leggere il codice: ' + this.ghWhy(e) + '.' }); }
+    } catch (e) { return this.codeFailed(req, 'Non riesco a leggere il codice: ' + this.ghWhy(e) + '.'); }
     let feedback = '', res = null;
     for (let round = 0; round < 2 && !res; round++) {
       this.codeOpen({ step: round ? 'La prima proposta non andava, la correggo…' : 'Penso alla modifica… (può volerci un minuto)' });
       let raw;
-      try { raw = await this.aiRaw(this.codeSystem(doc), [{ role: 'user', content: 'RICHIESTA\n' + req + (feedback ? '\n\nLA TUA PROPOSTA PRECEDENTE NON ANDAVA:\n' + feedback + '\nRiprova con blocchi "find" copiati carattere per carattere dal file.' : '') + '\n\nFILE app.js (completo)\n' + app }], true, true, null, { timeout: 150000, maxTokens: 16000 }); }
-      catch (e) { return this.codeOpen({ phase: 'error', err: 'L’intelligenza artificiale non ha risposto: ' + (this.state.aiErr || 'riprova tra poco') + '.' }); }
+      try { raw = await this.aiRaw(this.codeSystem(doc), [{ role: 'user', content: 'RICHIESTA\n' + req + (feedback ? '\n\nLA TUA PROPOSTA PRECEDENTE NON ANDAVA:\n' + feedback + '\nRiprova con blocchi "find" copiati carattere per carattere dal file.' : '') + '\n\nFILE app.js (completo)\n' + app }], true, true, null, { timeout: 150000, maxTokens: 16000, models: 2 }); }
+      catch (e) { return this.codeFailed(req, this.codeAiWhy(e)); }
       let j = null; try { const m = String(raw).match(/\{[\s\S]*\}/); j = m ? JSON.parse(m[0]) : null; } catch (e) { j = null; }
       if (!j || !Array.isArray(j.edits)) { feedback = 'La risposta non era un JSON valido con "edits".'; continue; }
       if (!j.edits.length) return this.codeOpen({ phase: 'error', err: String(j.summary || 'Non ho trovato una modifica sicura da fare per questa richiesta.') });
@@ -1326,10 +1334,19 @@ Italiano, niente emoji, niente markdown.`;
       try { new Function(next); } catch (e) { feedback = 'Il file modificato ha un errore di sintassi JavaScript: ' + e.message; continue; }
       if (!next.includes('window.__vegaOK = true')) { feedback = 'Hai tolto la riga window.__vegaOK = true: deve restare.'; continue; }
       if (next === app) { feedback = 'Le modifiche non cambiano niente.'; continue; }
-      res = { summary: String(j.summary || 'Modifica al codice'), edits: j.edits.map(ed => ({ find: String(ed.find), replace: String(ed.replace == null ? '' : ed.replace) })), app: next, index, base: head, prev: app };
+      this.setState({ codeFail: null }); res = { summary: String(j.summary || 'Modifica al codice'), edits: j.edits.map(ed => ({ find: String(ed.find), replace: String(ed.replace == null ? '' : ed.replace) })), app: next, index, base: head, prev: app };
     }
-    if (!res) return this.codeOpen({ phase: 'error', err: 'Non sono riuscita a preparare una modifica sicura: ' + feedback.split('\n')[0] + '. Prova a chiederla in modo più preciso, oppure falla fare a Claude.' });
+    if (!res) return this.codeFailed(req, 'Non sono riuscita a preparare una modifica sicura: ' + feedback.split('\n')[0] + '. Prova a chiederla in modo più preciso o un pezzo alla volta.');
     sfx('save'); this.codeOpen(Object.assign({ phase: 'review' }, res));
+  }
+  codeFailed(req, err) { this.setState({ codeFail: { req, err, ts: Date.now() } }); this.codeOpen({ phase: 'error', err }); }
+  codeAiWhy(e) {
+    const st = e && (e.gem || e.status), m = String((e && (e.msg || e.message)) || '');
+    let det = ''; try { det = (JSON.parse(m).error || {}).message || ''; } catch (x) { det = m.slice(0, 160); }
+    if (st === 429) return 'Gemini ha raggiunto il limite gratuito per questo minuto (il codice dell’app è lungo e ogni tentativo ne consuma molto). Aspetta un paio di minuti e riprova, magari con una richiesta più piccola.';
+    if (/secondi/.test(m)) return 'Gemini ci ha messo troppo a rispondere (' + m + '). Riprova con una richiesta più piccola o più precisa.';
+    if (st === 400 && /token|too long|exceeds/i.test(m)) return 'Il codice dell’app è troppo lungo per questo modello: ' + det;
+    return 'L’intelligenza artificiale non ha risposto' + (st ? ' (errore ' + st + (det ? ': ' + det : '') + ')' : det ? ' (' + det + ')' : '') + '. Riprova tra poco.';
   }
   codeSystem(doc) {
     return `Sei VEGA e stai modificando il codice della tua stessa app su richiesta del proprietario. L'app è una PWA in italiano: un solo file app.js con React 18 UMD senza build (h = React.createElement, nessun JSX), una classe App con this.state, stili inline con gli helper css()/st() e la palette P, dati sincronizzati con Firebase (elenchi SAVED e SHARED). Qui sotto c'è la documentazione del progetto.
@@ -1788,7 +1805,7 @@ ${String(doc || '').slice(0, 12000)}`;
         step === 1 && [T(`OBIETTIVI${name ? ', ' + name.toUpperCase() : ''}`), S('Ogni settimana ti misuro contro questi numeri e contro te stesso della settimana prima. Puoi cambiarli quando vuoi.'),
           h('div', { key: 'g', style: css('display:flex;flex-direction:column;gap:6px') }, TGT.map(([k, l, u, d, mn, mx, f]) => this.stepper(k, l, u, f(su[k]), () => set({ [k]: Math.max(mn, Math.round((su[k] - d) * 10) / 10) }), () => set({ [k]: Math.min(mx, Math.round((su[k] + d) * 10) / 10) }))))],
         step === 2 && [T('ABITUDINI'), S('Cosa vuoi fare ogni giorno? Le spunti dall’agenda e VEGA conta le serie. Puoi anche saltare.'),
-          h('div', { key: 'c', style: css('display:flex;flex-wrap:wrap;gap:6px') }, sugg.map(x => this.chip(x, su.habits.includes(x), () => set({ habits: su.habits.includes(x) ? su.habits.filter(y => y !== x) : [...su.habits, x] })))),
+          h('div', { key: 'c', style: css('display:flex;flex-wrap:wrap;gap:6px') }, sugg.map(x => this.chip(x, su.habits.some(y => normStr(y) === normStr(x)), () => set({ habits: su.habits.some(y => normStr(y) === normStr(x)) ? su.habits.filter(y => normStr(y) !== normStr(x)) : [...su.habits, x] })))),
           h('div', { key: 'a', style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(su.custom, v => set({ custom: v }), 'Un’altra abitudine…', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') addCustom(); } }), this.btn('AGGIUNGI', addCustom))],
         step === 3 && [T(`PRONTO${name ? ', ' + name.toUpperCase() : ''}.`), S('Tocca il nucleo e parla, oppure scrivi. Capisco da solo dove mettere le cose:'),
           h('div', { key: 'x', style: css('display:flex;flex-direction:column;gap:6px') }, [['«Dentista venerdì alle 10»', 'agenda'], ['«Pranzo 12 euro»', 'spese'], ['«Ho dormito 7 ore»', 'sonno'], ['«2 ore di studio»', 'lavoro concentrato'], ['«Palestra fatta»', 'allenamenti'], ['«Chiamare Marco domani»', 'attività'], ['«Quanto ho speso questa settimana?»', 'domanda']].map(([a, b], i) =>
@@ -2123,7 +2140,7 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   addItem(it, quiet) {
     const p = Object.assign({ id: uid(), ts: Date.now() }, it); delete p.fields;
-    if (p.tipo === 'Abitudine') { const n = cap1((p.title || '').trim()); if (n && !arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }] })); }
+    if (p.tipo === 'Abitudine') { const n = cap1((p.title || '').trim()); if (n && !arr(this.state.habits).some(x => normStr(x.name) === normStr(n))) this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }] })); }
     else this.setState(x => ({ items: [p, ...arr(x.items)] }));
     if (!quiet) { sfx('save'); this.flashToast(cap1(p.title) + ' · ' + DEST[p.tipo]); }
     return p;
@@ -2190,7 +2207,7 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   addHabit(n) {
     n = cap1((n || '').trim()); if (!n) return;
-    if (arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) return this.flashToast('C’è già');
+    if (arr(this.state.habits).some(x => normStr(x.name) === normStr(n))) return this.flashToast('C’è già');
     this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }], qa: Object.assign({}, x.qa, { t: '' }) })); sfx('save');
   }
   delHabit(id) {
@@ -2411,7 +2428,7 @@ ${String(doc || '').slice(0, 12000)}`;
             h('span', { onClick: e => { e.stopPropagation(); this.delHabit(x.id); }, role: 'button', 'aria-label': 'Elimina ' + x.name, style: { cursor: 'pointer', textAlign: 'center', fontSize: s.arm === x.id ? 9 : 15, color: s.arm === x.id ? P.warn : P.faint, fontWeight: s.arm === x.id ? 600 : 400 } }, s.arm === x.id ? 'OK?' : '×')))),
       h('div', { key: 'add', style: css('display:flex;flex-direction:column;gap:10px') }, this.head('NUOVA ABITUDINE'),
         h('div', { style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(q.t, t => this.setState(x => ({ qa: Object.assign({}, x.qa, { t }) })), 'Es. leggere 20 minuti', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') this.addHabit(q.t); } }), this.btn('AGGIUNGI', () => this.addHabit(q.t), 'pri')),
-        h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, HABIT_SUGGEST.filter(n => !hb.some(x => x.name.toLowerCase() === n.toLowerCase())).map(n => this.chip('+ ' + n, false, () => this.addHabit(n), n)))),
+        h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, HABIT_SUGGEST.filter(n => !hb.some(x => normStr(x.name) === normStr(n))).map(n => this.chip('+ ' + n, false, () => this.addHabit(n), n)))),
     ];
   }
   itemDetail(d) {
@@ -2506,7 +2523,7 @@ ${String(doc || '').slice(0, 12000)}`;
   ready() { const s = this.state; return !FB || s.offline || (!!s.user && s.synced); }
   fromRemote(v) {
     const o = {};
-    SHARED.forEach(k => { o[k] = k === 'items' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'habits' ? arr(v[k]).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
+    SHARED.forEach(k => { o[k] = k === 'items' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'habits' ? arr(v[k]).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && normStr(y.name) === normStr(x.name)) === i) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
     return o;
   }
 }

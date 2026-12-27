@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 18 → 19) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-17` → `vega-18`).
+1. Aumentare `var V` nel loader di `index.html` (es. 21 → 22) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-18` → `vega-19`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -119,6 +119,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v18 | VEGA onesta sulle sue capacità (non dice di aver fatto cose che non può fare), conosce lo stato delle modifiche al codice (`codeLog`, `codeFail`), errori chiari quando una modifica non riesce (limite gratuito, tempo), al massimo 2 modelli per tentativo di modifica |
 | v17 | Storico della conversazione scorrevole (pulsante STORICO, si apre da solo per le risposte lunghe sul telefono), risposte che restano a video in base alla lunghezza, stile articolato in paragrafi e ruolo da partner strategico (insight, scenari, analisi critica delle abitudini) |
 | v16 | VEGA modifica il proprio codice su richiesta: legge da GitHub, propone, controlla, pubblica dopo conferma; annulla; modalità sicura con app-ok.js. Inoltre: risposte in streaming e modalità veloce |
 | v15 | AI specializzata negli impegni ma libera di chiacchierare; schemi della tua vita nel contesto; sposta/rinomina impegni; riflessione quotidiana che aggiorna la memoria, briefing e consiglio |

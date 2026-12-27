@@ -92,7 +92,7 @@
 /* VEGA loader with safe mode: if the app does not start (for example after a code change made by VEGA),
    it reloads with ?safe=1 and runs app-ok.js, the last version that worked. Keep "var V" on one line: VEGA bumps it. */
 (function () {
-  var V = 20;
+  var V = 21;
   var safe = /[?&]safe=1/.test(location.search), err = false;
   window.__vegaSafe = safe;
   window.addEventListener('error', function () { err = true; });
