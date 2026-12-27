@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare il numero in `index.html` (`app.js?v=15` → `v=16`).
-2. Aumentare il nome della cache in `sw.js` (`vega-15` → `vega-16`).
+1. Aumentare `var V` nel loader di `index.html` (es. 16 → 17) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-16` → `vega-17`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -83,6 +83,20 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - **Senza chiave, quota finita o errore:** risposte locali (`answer()`) e riconoscimento frasi (`parse()`).
 - **In futuro:** per non esporre le chiavi nel browser si può mettere un piccolo server (Cloudflare Worker o Firebase Functions) come tramite.
 
+### VEGA modifica il proprio codice (dalla v16)
+- **Come funziona:** quando il proprietario chiede di cambiare l'app, l'AI della chat restituisce l'azione `{"type":"code","request":...}`. `codeStart()` legge `app.js`, `index.html` e `PROGETTO.md` dalla repository tramite le API di GitHub e chiede all'AI (modello completo, `codeSystem()`) delle sostituzioni `{find, replace}`. Poi controlla la proposta:
+  - ogni `find` deve comparire una sola volta;
+  - il file risultante deve passare il controllo di sintassi (`new Function`);
+  - la riga `window.__vegaOK = true` deve restare.
+
+  Se la proposta non supera i controlli, viene fatto un secondo tentativo con l'errore come spiegazione. La modifica viene mostrata (`codeSheet()`) e pubblicata solo dopo **PUBBLICA**, con `codePublish()`: un solo commit con `app.js` nuovo, `app-ok.js` uguale all'`app.js` precedente e `index.html` con `var V` aumentato di 1. Il registro delle modifiche è `codeLog`, condiviso tra i dispositivi.
+- **Chiave GitHub:** token *fine-grained* del proprietario con accesso solo alla repository e permesso «Contents: Read and write». Si inserisce in Impostazioni → Modifica del codice, e viene salvato in `users/{uid}/secret/gh` e in `localStorage` (`vega-gh`). La repository è ricavata dall'indirizzo `*.github.io/<repo>`, altrimenti si usa `GH_REPO`.
+- **Annullare:** `codeUndo()` crea un commit nuovo che rimette `app.js` com'era prima della modifica. Si usa da Impostazioni → «Annulla l'ultima», oppure dal banner della modalità sicura.
+- **Modalità sicura:** in `index.html` c'è un piccolo loader che carica `app.js?v=V`. Se l'app non si avvia (errore entro 6 s, oppure niente `__vegaOK` entro 30 s), ricarica con `?safe=1` e usa `app-ok.js`. In quel caso un banner propone di annullare la modifica.
+- **Per chi sviluppa a mano (Claude):** VEGA può aver pubblicato dei commit, quindi prima di lavorare fare sempre `git pull` della repository. Nei rilasci manuali:
+  - copiare in `app-ok.js` la versione appena provata di `app.js`;
+  - aumentare `var V` in `index.html` e la `CACHE` in `sw.js`.
+
 ## Preferenze del proprietario (da rispettare)
 - Tutto in italiano, tono asciutto.
 - La home del telefono resta vuota sotto l'ologramma: nessuna scritta fissa, solo le parole mentre VEGA parla.
@@ -100,6 +114,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v16 | VEGA modifica il proprio codice su richiesta: legge da GitHub, propone, controlla, pubblica dopo conferma; annulla; modalità sicura con app-ok.js. Inoltre: risposte in streaming e modalità veloce |
 | v15 | AI specializzata negli impegni ma libera di chiacchierare; schemi della tua vita nel contesto; sposta/rinomina impegni; riflessione quotidiana che aggiorna la memoria, briefing e consiglio |
 | v14 | Risposte con intelligenza artificiale (Gemini gratis o Claude, chiave propria), azioni multiple, memoria a lungo termine, conversazione sincronizzata |
 | v13 | Dati di prova cancellati, configurazione del profilo, date reali, pannelli di dettaglio su tutto, telecomando con pannelli |

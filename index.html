@@ -88,6 +88,26 @@
 <script src="./firebase-database-compat.js"></script>
 <script src="./react-dom.js"></script>
 <script src="./anthropic-sdk.js"></script>
-<script src="./app.js?v=15"></script>
+<script>
+/* VEGA loader with safe mode: if the app does not start (for example after a code change made by VEGA),
+   it reloads with ?safe=1 and runs app-ok.js, the last version that worked. Keep "var V" on one line: VEGA bumps it. */
+(function () {
+  var V = 16;
+  var safe = /[?&]safe=1/.test(location.search), err = false;
+  window.__vegaSafe = safe;
+  window.addEventListener('error', function () { err = true; });
+  var s = document.createElement('script');
+  s.src = (safe ? './app-ok.js?t=' + Date.now() : './app.js?v=' + V);
+  s.onerror = function () { err = true; };
+  document.body.appendChild(s);
+  if (!safe) {
+    var t0 = Date.now(), iv = setInterval(function () {
+      if (window.__vegaOK) return clearInterval(iv);
+      var dt = Date.now() - t0;
+      if ((err && dt > 6000) || dt > 30000) { clearInterval(iv); location.replace(location.pathname + '?safe=1'); }
+    }, 1000);
+  }
+})();
+</script>
 </body>
 </html>

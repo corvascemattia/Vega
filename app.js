@@ -72,7 +72,8 @@ const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 /* Saved between visits (this device only). */
 const SAVE_KEY = 'vega-v3';
 const AI_MODEL = 'claude-opus-5-6'; /* Claude via your own Anthropic API key (Settings → Intelligenza artificiale) */
-const AK_KEY = 'vega-ak', GK_KEY = 'vega-gk';
+const AK_KEY = 'vega-ak', GK_KEY = 'vega-gk', GH_KEY = 'vega-gh';
+const GH_REPO = 'corvascemattia/Vega', GH_BRANCH = 'main'; /* where VEGA reads and publishes its own code (auto-detected on github.io) */
 const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/';
 /* Reads the "reply" text out of a JSON answer that is still arriving, so it can be shown while the model writes. */
 const partialReply = raw => {
@@ -88,7 +89,7 @@ const partialReply = raw => {
 };
 const GM_KEY = 'vega-gm'; /* cached list of Gemini models + the one that last worked, so the first message skips a round trip */
 const GEM_FALLBACK = ['models/gemini-3.5-flash', 'models/gemini-3-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite']; /* Google Gemini with your own free AI Studio key */
-const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -111,7 +112,7 @@ const FB_CONFIG = {
 };
 const FB = (() => { try { if (!window.firebase) return null; const app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(FB_CONFIG); return { auth: firebase.auth(), db: firebase.database(), TS: firebase.database.ServerValue.TIMESTAMP }; } catch (e) { console.warn('cloud', e); return null; } })();
 /* What both devices share; view mode and onboarding stay per device. */
-const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const DEV_OLD = (() => { try { let d = localStorage.getItem('vega-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('vega-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
 const SES = Math.random().toString(36).slice(2, 8);
 /* One id per open window: the browser tab and the installed app on the same PC are two separate ends of the link. */
@@ -699,19 +700,21 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
     try { localStorage.removeItem('vega-v2'); } catch (e) {}
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined && saved[k] !== null) this.state[k] = saved[k]; });
-    try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; } catch (e) {}
+    try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; this.state.gh = localStorage.getItem(GH_KEY) || ''; } catch (e) {}
+    this.state.codeLog = arr(this.state.codeLog);
     this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
     this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
+    window.__vegaOK = true; /* the page's safe-mode loader checks this: keep it */
     this.setState({ desk: isDesk(this.state.view) });
     this.tick = setInterval(() => { this.setState({ now: Date.now() }); this.checkBeat(); }, 1000);
     this.refl = setInterval(() => this.reflect(), 30000); this.later(() => this.reflect(), 6000);
@@ -744,8 +747,10 @@ class App extends React.Component {
     const secRef = root.child('secret');
     secRef.on('value', snap => {
       const v = snap.val();
-      if (!v) { if (this.state.ak || this.state.gk) secRef.set({ ak: this.state.ak || '', gk: this.state.gk || '' }).catch(() => {}); return; }
-      const ak = typeof v.ak === 'string' ? v.ak : '', gk = typeof v.gk === 'string' ? v.gk : '';
+      if (!v) { if (this.state.ak || this.state.gk || this.state.gh) secRef.set({ ak: this.state.ak || '', gk: this.state.gk || '', gh: this.state.gh || '' }).catch(() => {}); return; }
+      const ak = typeof v.ak === 'string' ? v.ak : '', gk = typeof v.gk === 'string' ? v.gk : '', gh = typeof v.gh === 'string' ? v.gh : this.state.gh;
+      if (gh !== this.state.gh) { this.setState({ gh }); try { localStorage.setItem(GH_KEY, gh); } catch (e) {} }
+      if (typeof v.gh !== 'string' && this.state.gh) secRef.child('gh').set(this.state.gh).catch(() => {});
       if (ak !== this.state.ak) this.aiClient = null;
       if (gk !== this.state.gk) this.gModels = null;
       if (ak !== this.state.ak || gk !== this.state.gk) this.setState({ ak, gk });
@@ -1064,6 +1069,7 @@ Azioni possibili (anche più di una, oppure nessuna — per barzellette e chiacc
 - {"type":"goal","key":"deep|sleep|workouts|budget","value":numero} cambia un obiettivo settimanale, solo se lo chiede.
 - {"type":"remember","text":"fatto stabile su di lui"}; {"type":"forget","text":"parte del ricordo da togliere"}.
 - {"type":"open","panel":"index|deep|sleep|workout|spend|habits|tasks|notes|agenda","date":"YYYY-MM-DD opzionale"} apre una schermata quando chiede di vedere qualcosa.
+- {"type":"code","request":"descrizione chiara e completa della modifica"} quando chiede di cambiare l'app stessa (aspetto, testi, pulsanti, schermate, nuove funzioni). Non modifichi tu il codice qui: avvii una procedura che legge il codice, prepara la modifica e gliela mostra prima di pubblicarla. Nella reply digli che ci lavori e che gliela mostri prima di pubblicarla. Modifica dell'app ≠ registrare dati: per dati usa capture.
 Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole cosa hai fatto.`;
   }
   aiMessages(text) {
@@ -1083,8 +1089,8 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     try { return this.parseAI(await this.aiRaw(this.aiSystem(), this.aiMessages(text), false, false, onDelta)); } catch (e) { return null; }
   }
   /* One call to the chosen service: returns the model's text, or throws (with a toast unless quiet). */
-  aiRaw(system, messages, quiet, deep, onDelta) {
-    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet) : this.gemRaw(system, messages, quiet, deep, onDelta);
+  aiRaw(system, messages, quiet, deep, onDelta, opt) {
+    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet, opt) : this.gemRaw(system, messages, quiet, deep, onDelta, opt);
   }
   /* Picks the newest stable Flash models this key can use (names change over time, so they are read from the API). */
   gemCache(patch) {
@@ -1116,12 +1122,13 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     return this.gModels;
   }
   /* deep = let the model think as long as it wants (daily reflection); otherwise thinking is kept low for fast replies. */
-  async gemRaw(system, messages, quiet, deep, onDelta) {
+  async gemRaw(system, messages, quiet, deep, onDelta, opt) {
+    opt = opt || {};
     const t0 = Date.now();
     if (!this.state.gk) throw { gem: 0 };
     const contents = messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
     this.gNoThink = this.gNoThink || {};
-    const bodyFor = name => { const g = { responseMimeType: 'application/json', maxOutputTokens: deep ? 4000 : 2000 }; if (!deep && !this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' }; return JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: g }); };
+    const bodyFor = name => { const g = { responseMimeType: 'application/json', maxOutputTokens: opt.maxTokens || (deep ? 4000 : 2000) }; if (!deep && !this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' }; return JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: g }); };
     const tried = [];
     try {
       const all = await this.gemList(), lite = all.filter(n => /lite/.test(n)), full = all.filter(n => !/lite/.test(n)), fast = this.state.aiFast && !deep;
@@ -1130,9 +1137,9 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
       let last = null;
       const queue = order.slice(0, 4);
       for (let qi = 0; qi < queue.length; qi++) { const name = queue[qi]; tried.push(name.replace('models/', ''));
-        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
+        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), opt.timeout || 25000); let r;
         try { r = await fetch(GEM_API + name + (onDelta ? ':streamGenerateContent?alt=sse' : ':generateContent'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body: bodyFor(name), signal: ac.signal }); }
-        catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { last = { gem: 0, msg: name.replace('models/', '') + ' non ha risposto in 25 secondi' }; if (this.gModel === name) this.gModel = null; continue; } throw x; }
+        catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { last = { gem: 0, msg: name.replace('models/', '') + ' non ha risposto in ' + Math.round((opt.timeout || 25000) / 1000) + ' secondi' }; if (this.gModel === name) this.gModel = null; continue; } throw x; }
         clearTimeout(tm);
         if (r.status === 429 || r.status === 404 || r.status === 503 || r.status === 500) { last = { gem: r.status, msg: await r.text().catch(() => '') }; continue; }
         if (!r.ok) {
@@ -1178,14 +1185,15 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
       throw e;
     }
   }
-  async claudeRaw(system, messages, quiet) {
+  async claudeRaw(system, messages, quiet, opt) {
+    opt = opt || {};
     const s = this.state; if (!s.ak || !window.Anthropic) throw new Error('no key');
     if (!this.aiClient) this.aiClient = new window.Anthropic({ apiKey: s.ak, dangerouslyAllowBrowser: true });
     try {
       const msg = await this.aiClient.beta.messages.create({
-        model: AI_MODEL, max_tokens: 4000,
+        model: AI_MODEL, max_tokens: opt.maxTokens || 4000,
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        output_config: { effort: 'low' },
+        output_config: { effort: opt.maxTokens ? 'medium' : 'low' },
         system, messages,
       });
       if (msg.stop_reason === 'refusal') return '{"reply":"Su questo non posso aiutarti.","actions":[]}';
@@ -1240,10 +1248,184 @@ Italiano, niente emoji, niente markdown.`;
     try { await Promise.race([this.aiRaw('Rispondi solo con questo JSON: {"reply":"ok","actions":[]}', [{ role: 'user', content: 'prova' }], true), to]); this.setState({ aiErr: '', aiTest: 'ok' }); sfx('save'); this.flashToast('La chiave funziona ✓'); }
     catch (e) { this.setState(x => ({ aiTest: 'err', aiErr: x.aiErr || ('Nessuna risposta' + (e && e.msg ? ' — ' + e.msg : e && e.message ? ' — ' + e.message : '')) })); this.flashToast('La chiave non funziona: leggi il messaggio sotto'); }
   }
+  /* ───── VEGA modifies its own code: GitHub repository + AI edits, with checks, review, undo and safe mode ───── */
+  ghRepo() {
+    const m = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname), seg = location.pathname.split('/').filter(Boolean)[0];
+    return m && seg ? m[1] + '/' + seg : GH_REPO;
+  }
+  saveGh(k) {
+    k = (k || '').trim();
+    this.setState({ gh: k, ghIn: '' });
+    try { k ? localStorage.setItem(GH_KEY, k) : localStorage.removeItem(GH_KEY); } catch (e) {}
+    if (this.root) this.root.child('secret/gh').set(k).catch(() => {});
+    sfx(k ? 'save' : 'click'); this.flashToast(k ? 'Chiave GitHub salvata' : 'Chiave GitHub rimossa');
+  }
+  async ghApi(path, opt) {
+    opt = opt || {};
+    const r = await fetch('https://api.github.com/repos/' + this.ghRepo() + path, { method: opt.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + this.state.gh, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opt.body ? { 'Content-Type': 'application/json' } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined, cache: 'no-store' });
+    if (!r.ok) { const t = await r.text().catch(() => ''); let m = ''; try { m = JSON.parse(t).message; } catch (e) { m = t.slice(0, 120); } throw { gh: r.status, msg: m }; }
+    return r.status === 204 ? null : r.json();
+  }
+  async ghFile(path, ref) {
+    const j = await this.ghApi('/contents/' + path + (ref ? '?ref=' + ref : ''));
+    const bin = atob(String(j.content || '').replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  }
+  async ghHead() { const r = await this.ghApi('/git/ref/heads/' + GH_BRANCH); return r.object.sha; }
+  /* One atomic commit with the given files (path → text) on top of parent. */
+  async ghCommit(files, message, parent) {
+    const pc = await this.ghApi('/git/commits/' + parent);
+    const tree = await this.ghApi('/git/trees', { method: 'POST', body: { base_tree: pc.tree.sha, tree: Object.keys(files).map(p => ({ path: p, mode: '100644', type: 'blob', content: files[p] })) } });
+    const c = await this.ghApi('/git/commits', { method: 'POST', body: { message, tree: tree.sha, parents: [parent] } });
+    await this.ghApi('/git/refs/heads/' + GH_BRANCH, { method: 'PATCH', body: { sha: c.sha } });
+    return c.sha;
+  }
+  ghWhy(e) {
+    const st = e && e.gh;
+    return st === 401 ? 'chiave GitHub non valida o scaduta' : st === 403 ? 'la chiave GitHub non ha il permesso di scrivere (serve «Contents: Read and write»)' : st === 404 ? 'repository non trovata, oppure la chiave non ha accesso a ' + this.ghRepo() : st === 409 || st === 422 ? 'il codice è cambiato nel frattempo, riprova' : st ? 'errore GitHub ' + st + (e.msg ? ': ' + e.msg : '') : (e && (e.message || e.msg)) || 'GitHub non raggiungibile';
+  }
+  codeOpen(o) { this.setState(x => ({ code: o ? Object.assign({}, x.code || {}, o) : null })); }
+  /* The user asked VEGA to change the app: read the code, ask the AI for exact edits, check them, then show them for approval. */
+  async codeStart(req) {
+    const s = this.state;
+    if (!s.gh) { this.flashToast('Per modificare il codice serve la chiave GitHub'); this.later(() => { this.go('set'); }, 600); return; }
+    if (!this.aiOn()) { this.flashToast('Per modificare il codice serve l’intelligenza artificiale attiva'); return; }
+    if (s.code && (s.code.phase === 'work' || s.code.phase === 'push')) return;
+    this.codeOpen({ phase: 'work', req, step: 'Leggo il codice da GitHub…', err: '', edits: [], summary: '' });
+    let head, app, index, doc = '';
+    try {
+      head = await this.ghHead();
+      [app, index] = await Promise.all([this.ghFile('app.js', head), this.ghFile('index.html', head)]);
+      doc = await this.ghFile('PROGETTO.md', head).catch(() => '');
+    } catch (e) { return this.codeOpen({ phase: 'error', err: 'Non riesco a leggere il codice: ' + this.ghWhy(e) + '.' }); }
+    let feedback = '', res = null;
+    for (let round = 0; round < 2 && !res; round++) {
+      this.codeOpen({ step: round ? 'La prima proposta non andava, la correggo…' : 'Penso alla modifica… (può volerci un minuto)' });
+      let raw;
+      try { raw = await this.aiRaw(this.codeSystem(doc), [{ role: 'user', content: 'RICHIESTA\n' + req + (feedback ? '\n\nLA TUA PROPOSTA PRECEDENTE NON ANDAVA:\n' + feedback + '\nRiprova con blocchi "find" copiati carattere per carattere dal file.' : '') + '\n\nFILE app.js (completo)\n' + app }], true, true, null, { timeout: 150000, maxTokens: 16000 }); }
+      catch (e) { return this.codeOpen({ phase: 'error', err: 'L’intelligenza artificiale non ha risposto: ' + (this.state.aiErr || 'riprova tra poco') + '.' }); }
+      let j = null; try { const m = String(raw).match(/\{[\s\S]*\}/); j = m ? JSON.parse(m[0]) : null; } catch (e) { j = null; }
+      if (!j || !Array.isArray(j.edits)) { feedback = 'La risposta non era un JSON valido con "edits".'; continue; }
+      if (!j.edits.length) return this.codeOpen({ phase: 'error', err: String(j.summary || 'Non ho trovato una modifica sicura da fare per questa richiesta.') });
+      let next = app; const bad = [];
+      j.edits.forEach((ed, i) => {
+        const f = String(ed.find || ''), r = String(ed.replace == null ? '' : ed.replace);
+        if (!f) { bad.push(`modifica ${i + 1}: "find" vuoto`); return; }
+        const n = next.split(f).length - 1;
+        if (n !== 1) { bad.push(`modifica ${i + 1}: il testo da sostituire compare ${n} volte invece di 1 (inizia con: ${f.slice(0, 60)})`); return; }
+        next = next.replace(f, () => r);
+      });
+      if (bad.length) { feedback = bad.join('\n'); continue; }
+      try { new Function(next); } catch (e) { feedback = 'Il file modificato ha un errore di sintassi JavaScript: ' + e.message; continue; }
+      if (!next.includes('window.__vegaOK = true')) { feedback = 'Hai tolto la riga window.__vegaOK = true: deve restare.'; continue; }
+      if (next === app) { feedback = 'Le modifiche non cambiano niente.'; continue; }
+      res = { summary: String(j.summary || 'Modifica al codice'), edits: j.edits.map(ed => ({ find: String(ed.find), replace: String(ed.replace == null ? '' : ed.replace) })), app: next, index, base: head, prev: app };
+    }
+    if (!res) return this.codeOpen({ phase: 'error', err: 'Non sono riuscita a preparare una modifica sicura: ' + feedback.split('\n')[0] + '. Prova a chiederla in modo più preciso, oppure falla fare a Claude.' });
+    sfx('save'); this.codeOpen(Object.assign({ phase: 'review' }, res));
+  }
+  codeSystem(doc) {
+    return `Sei VEGA e stai modificando il codice della tua stessa app su richiesta del proprietario. L'app è una PWA in italiano: un solo file app.js con React 18 UMD senza build (h = React.createElement, nessun JSX), una classe App con this.state, stili inline con gli helper css()/st() e la palette P, dati sincronizzati con Firebase (elenchi SAVED e SHARED). Qui sotto c'è la documentazione del progetto.
+
+REGOLE
+- Fai la modifica più piccola e sicura che soddisfa la richiesta, nello stile del codice esistente. Testi visibili in italiano.
+- Non toccare: chiavi, Firebase, sincronizzazione, la logica di sicurezza delle modifiche al codice, la riga window.__vegaOK = true.
+- Niente librerie esterne, niente fetch verso altri siti.
+- Ogni modifica è una sostituzione: "find" deve essere un pezzo di app.js copiato ESATTAMENTE (spazi compresi) e presente UNA sola volta; "replace" è il testo nuovo. Usa pezzi brevi ma unici (1-5 righe). Per aggiungere codice, sostituisci un pezzo vicino con lo stesso pezzo più il codice nuovo.
+- Se la richiesta è troppo grande, rischiosa o poco chiara, restituisci "edits": [] e spiega perché in "summary".
+
+Rispondi SOLO con un oggetto JSON valido:
+{"summary":"in 1-2 frasi cosa cambia per lui, in italiano semplice","edits":[{"find":"...","replace":"..."}]}
+
+DOCUMENTAZIONE (PROGETTO.md)
+${String(doc || '').slice(0, 12000)}`;
+  }
+  async codePublish() {
+    const c = this.state.code; if (!c || c.phase !== 'review') return;
+    this.codeOpen({ phase: 'push', step: 'Pubblico su GitHub…' });
+    try {
+      const head = await this.ghHead();
+      if (head !== c.base) return this.codeOpen({ phase: 'error', err: 'Il codice su GitHub è cambiato mentre preparavo la modifica. Chiedimela di nuovo.' });
+      const v = ((/var V = (\d+)/.exec(c.index) || [])[1] | 0) + 1;
+      const index = c.index.replace(/var V = \d+/, 'var V = ' + v);
+      const sha = await this.ghCommit({ 'app.js': c.app, 'app-ok.js': c.prev, 'index.html': index }, 'VEGA: ' + c.summary.slice(0, 200), head);
+      this.setState(x => ({ codeLog: [{ sha, parent: head, summary: c.summary, ts: Date.now(), v }, ...arr(x.codeLog)].slice(0, 12) }));
+      sfx('save'); this.codeOpen({ phase: 'done', v, step: 'Pubblicata. GitHub la mette online in circa un minuto…' });
+      this.codeWatch(v);
+    } catch (e) { this.codeOpen({ phase: 'error', err: 'Pubblicazione non riuscita: ' + this.ghWhy(e) + '.' }); }
+  }
+  /* Polls the live site until the new version is served, then offers to reload. */
+  codeWatch(v) {
+    clearInterval(this.cwT); let n = 0;
+    this.cwT = setInterval(async () => {
+      n++;
+      try { const t = await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' }).then(r => r.text()); const live = (/var V = (\d+)/.exec(t) || [])[1] | 0; if (live >= v) { clearInterval(this.cwT); if (this.state.code && this.state.code.phase === 'done') this.codeOpen({ ready: true, step: 'È online. Ricarica per vederla.' }); else this.flashToast('Nuova versione online: ricarica l’app'); return; } } catch (e) {}
+      if (n > 36) { clearInterval(this.cwT); this.codeOpen({ step: 'Ci sta mettendo più del solito: ricarica tra qualche minuto.' }); }
+    }, 10000);
+  }
+  /* Undo: put back app.js and index.html as they were before a VEGA change (a new commit, so nothing is lost). */
+  async codeUndo(entry) {
+    entry = entry || arr(this.state.codeLog)[0]; if (!entry) return;
+    this.codeOpen({ phase: 'push', step: 'Torno alla versione precedente…', req: 'Annulla: ' + entry.summary });
+    try {
+      const head = await this.ghHead();
+      const [app, index] = await Promise.all([this.ghFile('app.js', entry.parent), this.ghFile('index.html', head)]);
+      const v = ((/var V = (\d+)/.exec(index) || [])[1] | 0) + 1;
+      const sha = await this.ghCommit({ 'app.js': app, 'app-ok.js': app, 'index.html': index.replace(/var V = \d+/, 'var V = ' + v) }, 'VEGA: annullata la modifica «' + entry.summary.slice(0, 120) + '»', head);
+      this.setState(x => ({ codeLog: [{ sha, parent: head, summary: 'Annullata: ' + entry.summary, ts: Date.now(), v, undo: true }, ...arr(x.codeLog).filter(e => e.sha !== entry.sha)].slice(0, 12) }));
+      this.codeOpen({ phase: 'done', v, step: 'Fatto. Torna online in circa un minuto…' }); this.codeWatch(v);
+    } catch (e) { this.codeOpen({ phase: 'error', err: 'Non sono riuscita ad annullare: ' + this.ghWhy(e) + '.' }); }
+  }
+  codeSheet() {
+    const c = this.state.code; if (!c) return null;
+    const busy = c.phase === 'work' || c.phase === 'push', close = () => { if (!busy) this.codeOpen(null); };
+    const mono = 'font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;padding:8px 10px;border-radius:7px;max-height:160px;overflow:auto';
+    return h('div', { key: 'code', style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, background: 'rgba(7,7,5,.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 14, animation: 'fadein .3s backwards' }, onClick: close },
+      h('div', { onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': 'Modifica del codice', style: Object.assign({ width: '100%', maxWidth: 620, maxHeight: '88vh', overflowY: 'auto', borderRadius: 16, border: `1px solid ${P.line2}`, padding: '18px 18px 16px', display: 'flex', flexDirection: 'column', gap: 12, animation: 'modalin .4s backwards' }, this.glass('rgba(14,15,10,.96)')) },
+        h('span', { style: css(LBL + `;color:${P.acc}`) }, 'MODIFICA DEL CODICE'),
+        c.req && h('span', { style: css(`font-size:12px;color:${P.dim};line-height:1.5`) }, '«' + c.req + '»'),
+        busy && h('div', { style: css('display:flex;align-items:center;gap:12px;padding:10px 0') }, h(Core, { size: 54, count: 220, state: 'working', calm: this.state.calm }), h('span', { style: css(`font-size:12.5px;color:${P.ink}`) }, c.step)),
+        c.phase === 'error' && h('span', { style: css(`font-size:12.5px;line-height:1.6;color:${P.warn}`) }, c.err),
+        (c.phase === 'review' || c.phase === 'done') && c.summary && h('span', { style: css(`font-size:13.5px;line-height:1.6;color:${P.hi}`) }, c.summary),
+        c.phase === 'review' && h('div', { style: css('display:flex;flex-direction:column;gap:10px') },
+          h('span', { style: css(LBL) }, c.edits.length + (c.edits.length === 1 ? ' MODIFICA · CONTROLLATA, NESSUN ERRORE' : ' MODIFICHE · CONTROLLATE, NESSUN ERRORE')),
+          c.edits.map((ed, i) => h('div', { key: i, style: css('display:flex;flex-direction:column;gap:4px') },
+            h('div', { style: css(mono + ';background:rgba(232,120,90,.08);color:#e8a08a;border:1px solid rgba(232,120,90,.25)') }, ed.find.split('\n').map(l => '− ' + l).join('\n')),
+            h('div', { style: css(mono + `;background:rgba(${P.rgb},.07);color:${P.ink};border:1px solid rgba(${P.rgb},.25)`) }, ed.replace.split('\n').map(l => '+ ' + l).join('\n')))),
+          h('span', { style: css(`font-size:10.5px;line-height:1.6;color:${P.mute}`) }, 'Se dopo la pubblicazione qualcosa non va, puoi annullarla dalle impostazioni; se l’app non si apre, si avvia da sola la versione di sicurezza.')),
+        c.phase === 'done' && h('span', { style: css(`font-size:12.5px;color:${c.ready ? P.acc : P.ink}`) }, c.step),
+        h('div', { style: css('display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px') },
+          c.phase === 'review' && this.btn('SCARTA', () => { this.codeOpen(null); this.flashToast('Modifica scartata'); }),
+          c.phase === 'review' && this.btn('PUBBLICA', () => this.codePublish(), 'pri'),
+          c.phase === 'done' && this.btn(c.ready ? 'RICARICA ORA' : 'RICARICA', () => location.reload(), c.ready ? 'pri' : undefined),
+          (c.phase === 'done' || c.phase === 'error') && this.btn('CHIUDI', () => this.codeOpen(null)))));
+  }
+  safeBanner() {
+    if (!window.__vegaSafe) return null;
+    const last = arr(this.state.codeLog)[0];
+    return h('div', { key: 'safe', style: { position: 'fixed', left: 10, right: 10, top: 'calc(env(safe-area-inset-top) + 8px)', zIndex: 45, padding: '10px 14px', borderRadius: 10, border: `1px solid ${P.warn}`, background: 'rgba(30,18,12,.95)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: P.ink } },
+      h('span', { style: { flex: 1, minWidth: 180 } }, 'Modalità sicura: l’ultima modifica al codice ha bloccato l’app, sto usando la versione precedente.'),
+      last && this.state.gh && this.btn('ANNULLA LA MODIFICA', () => this.codeUndo(last), 'pri'),
+      this.btn('RIPROVA', () => location.replace(location.pathname)));
+  }
+  codeBlock() {
+    const s = this.state, on = !!s.gh, log = arr(s.codeLog);
+    return h('div', { key: 'code', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${on ? P.dim : P.line2}`, borderRadius: 12 }, this.glass()) }, this.corners(on ? P.acc : undefined),
+      this.head('MODIFICA DEL CODICE', on ? '● ATTIVA' : null),
+      h('span', { style: css(`font-size:11.5px;line-height:1.6;color:${on ? P.ink : P.dim}`) }, on ? `Chiedi a VEGA di cambiare l’app («aggiungi…», «cambia…», «togli…»): legge il codice di ${this.ghRepo()}, ti mostra la modifica e la pubblica solo se confermi.` : 'Spenta. Con una chiave GitHub VEGA può modificare il codice dell’app quando glielo chiedi, mostrandoti prima ogni modifica.'),
+      h('div', { style: css('display:flex;gap:8px;align-items:flex-end') },
+        this.fld(s.ghIn, v => this.setState({ ghIn: v }), on ? 'Nuova chiave GitHub (github_pat_…)' : 'Chiave GitHub (github_pat_…)', null, { type: 'password', autoComplete: 'off', spellCheck: false }),
+        this.btn('SALVA', () => { const k = s.ghIn.trim(); if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(k)) return this.flashToast('La chiave GitHub inizia con github_pat_'); this.saveGh(k); }, 'pri')),
+      h('span', { style: css(`font-size:10px;line-height:1.6;color:${P.mute}`) }, 'Creala su github.com → Settings → Developer settings → Fine-grained tokens: accesso solo alla repository dell’app, permesso «Contents: Read and write». Resta solo nel tuo database privato e su questi dispositivi.'),
+      on && h('span', { onClick: () => this.saveGh(''), role: 'button', style: { cursor: 'pointer', fontSize: 11, color: P.warn, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Rimuovi la chiave GitHub'),
+      log.length > 0 && h('div', { style: css(`display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:10px;border-top:1px solid ${P.row}`) },
+        this.head('ULTIME MODIFICHE · ' + log.length, on && !log[0].undo ? 'ANNULLA L’ULTIMA' : null, () => this.codeUndo(log[0])),
+        log.slice(0, 6).map(e => h('div', { key: e.sha, style: css(`display:flex;gap:10px;padding:6px 0;border-bottom:1px solid ${P.row};font-size:11.5px;line-height:1.5`) }, h('span', { style: { color: P.faint, whiteSpace: 'nowrap' } }, relDay(dkey(new Date(e.ts)))), h('span', { style: { flex: 1, color: P.ink } }, e.summary)))));
+  }
   aiInsight() { const n = this.state.aiNote; return n && n.day === todayKey() && n.note ? n.note : null; }
   /* Carry out what the AI decided, then say its reply. */
   fromAIRes(text, res, streamed) {
-    const saved = [], opened = [], moved = [], tk = todayKey();
+    const saved = [], opened = [], moved = [], tk = todayKey(); let codeReq = null;
     let mem = arr(this.state.memory).slice(), prof = this.state.profile ? Object.assign({}, this.state.profile) : null, memN = 0;
     arr(res.actions).forEach(a => {
       if (!a || typeof a !== 'object') return;
@@ -1259,6 +1441,7 @@ Italiano, niente emoji, niente markdown.`;
         else if (a.type === 'remember' && a.text && !mem.some(m => m.t.toLowerCase() === String(a.text).toLowerCase())) { mem.push({ id: uid(), t: cap1(String(a.text).trim()), ts: Date.now() }); memN++; }
         else if (a.type === 'forget' && a.text) { const q = String(a.text).toLowerCase(); mem = mem.filter(m => !m.t.toLowerCase().includes(q)); }
         else if (a.type === 'open' && a.panel) opened.push(a);
+        else if (a.type === 'code' && a.request) codeReq = String(a.request);
       } catch (e) { console.warn('action', a, e); }
     });
     const chat = [...arr(this.state.chat), { r: 'u', t: text, ts: Date.now() }, { r: 'a', t: res.reply, ts: Date.now() }].slice(-40);
@@ -1279,6 +1462,7 @@ Italiano, niente emoji, niente markdown.`;
     if (moved.length && !saved.length && moved[0].date) this.setState({ sel: moved[0].date });
     if (memN) this.later(() => this.flashToast('VEGA ha imparato qualcosa su di te'), 1200);
     this.speak(res.reply || 'Fatto.', true, streamed);
+    if (codeReq) this.later(() => this.codeStart(codeReq), 1500);
     const o = opened[0];
     if (o) this.later(() => {
       const P = { index: { t: 'index', w: 0 }, habits: { t: 'habits', w: 0 }, tasks: { t: 'tasks' }, notes: { t: 'notes' } }[o.panel] || (METRIC[o.panel] ? { t: 'metric', k: o.panel, w: 0 } : null);
@@ -1490,6 +1674,7 @@ Italiano, niente emoji, niente markdown.`;
     return [
       this.accountBlock(),
       this.aiBlock(),
+      this.codeBlock(),
       this.tapCard('pf', () => this.openDetail({ t: 'profile' }), [
         h('div', { key: 'h' }, this.head('PROFILO', 'MODIFICA ›')),
         h('span', { key: 'n', style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, (pr.name || '—').toUpperCase()),
@@ -1774,7 +1959,7 @@ Italiano, niente emoji, niente markdown.`;
     if (FB && !s.authReady) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep } });
     if (FB && !s.user && !s.offline) return this.renderLogin();
     if (FB && s.user && !s.synced) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14 } }, h(Core, { key: 'sync', size: 180, count: 700, state: 'working', calm: s.calm }), h('span', { style: css(LBL + ';letter-spacing:.3em') }, h(Decode, { text: 'SINCRONIZZO' })));
-    return s.desk ? this.renderDesk() : this.renderPhone(); }
+    return h(React.Fragment, null, s.desk ? this.renderDesk() : this.renderPhone(), this.codeSheet(), this.safeBanner()); }
   /* ───── Account, link badge, remote control ───── */
   deskOther() { return this.state.others.find(o => o.kind === 'desk'); }
   linkBadge(phone) {
