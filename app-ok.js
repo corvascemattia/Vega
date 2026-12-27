@@ -89,7 +89,7 @@ const partialReply = raw => {
 };
 const GM_KEY = 'vega-gm'; /* cached list of Gemini models + the one that last worked, so the first message skips a round trip */
 const GEM_FALLBACK = ['models/gemini-3.5-flash', 'models/gemini-3-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite']; /* Google Gemini with your own free AI Studio key */
-const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'quarters', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'codeLog', 'quarters', 'voiceG', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -702,7 +702,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', codeFail: null, quarters: {}, qIn: '', voiceG: null, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -933,12 +933,99 @@ class App extends React.Component {
     this.setState({ items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], aiNote: null, quarters: {}, screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
     this.flashToast('Tutti i dati cancellati');
   }
+  /* ───── Voice through Gemini: record, convert to 16 kHz WAV, transcribe. Phones' own recognizers often hear nothing inside an installed app. ───── */
+  voiceViaGemini() {
+    const s = this.state, mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const can = !!s.gk && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !!window.MediaRecorder;
+    if (!can) return false;
+    if (s.voiceG === true) return true; if (s.voiceG === false) return !(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return mobile || !(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+  async startRecord() {
+    if (this.recr) { if (this.recr.state === 'recording') this.recr.stop(); return; }
+    let st;
+    try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { this.setState({ ph: 'idle' }); return this.flashToast(e && e.name === 'NotAllowedError' ? 'Microfono bloccato: consentilo per questo sito nelle impostazioni del telefono' : 'Non trovo il microfono: forse lo sta usando un’altra app'); }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    let mr; try { mr = new MediaRecorder(st, mime ? { mimeType: mime } : undefined); } catch (e) { st.getTracks().forEach(t => t.stop()); return this.flashToast('Il telefono non permette di registrare: usa il microfono della tastiera'); }
+    const chunks = [], AC = window.AudioContext || window.webkitAudioContext, t0 = Date.now();
+    let ac = null, voiced = 0, quietSince = 0;
+    const end = () => { cancelAnimationFrame(this.recRaf); clearTimeout(this.recMax); VOX.real = false; VOX.lvl = 0; try { ac && ac.close(); } catch (e) {} st.getTracks().forEach(t => t.stop()); };
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = async () => {
+      end(); this.recr = null;
+      const blob = new Blob(chunks, { type: mr.mimeType || mime || 'audio/webm' });
+      if (!voiced && Date.now() - t0 < 1500 || blob.size < 1500) { this.setState({ ph: 'idle', text: '' }); return this.flashToast('Non ho sentito niente: tocca e parla'); }
+      this.setState({ ph: 'think', text: '' });
+      try {
+        const text = await this.transcribe(blob);
+        if (!text) { this.setState({ ph: 'idle' }); return this.flashToast('Non ho capito le parole: riprova un po’ più vicino al telefono'); }
+        this.setState({ text, ph: 'input' }, () => this.submit());
+      } catch (e) { this.setState({ ph: 'idle' }); this.flashToast(e && e.gem === 429 ? 'Gemini ha raggiunto il limite per ora: riprova tra poco' : 'Non sono riuscita a trascrivere la voce: riprova'); }
+    };
+    this.recr = mr; mr.start(250);
+    this.setState({ screen: 'home', ph: 'listen', text: '', parsed: null });
+    /* level for the core + automatic stop after a pause */
+    if (AC) {
+      try {
+        ac = new AC(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(st).connect(an);
+        const buf = new Uint8Array(an.fftSize); VOX.real = true;
+        const loop = () => {
+          an.getByteTimeDomainData(buf); let sum = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; }
+          const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 7); VOX.lvl += (lvl - VOX.lvl) * .35;
+          const now = Date.now();
+          if (lvl > .12) { voiced = voiced || now; quietSince = 0; } else if (!quietSince) quietSince = now;
+          if (mr.state === 'recording' && ((voiced && quietSince && now - quietSince > 1500) || (!voiced && now - t0 > 7000))) { mr.stop(); return; }
+          this.recRaf = requestAnimationFrame(loop);
+        };
+        loop();
+      } catch (e) { ac = null; }
+    }
+    this.recMax = setTimeout(() => { if (mr.state === 'recording') mr.stop(); }, 30000);
+  }
+  async toWav(blob) {
+    const AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const raw = await blob.arrayBuffer(), ac = new AC();
+    const src = await new Promise((ok, ko) => { const p = ac.decodeAudioData(raw, ok, ko); if (p && p.then) p.then(ok, ko); });
+    try { ac.close(); } catch (e) {}
+    const rate = 16000, len = Math.max(1, Math.ceil(src.duration * rate)), off = new OAC(1, len, rate), node = off.createBufferSource();
+    node.buffer = src; node.connect(off.destination); node.start(0);
+    const out = (await off.startRendering()).getChannelData(0), n = out.length, view = new DataView(new ArrayBuffer(44 + n * 2));
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) view.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); w(36, 'data'); view.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, out[i])); view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+    return new Blob([view], { type: 'audio/wav' });
+  }
+  async transcribe(blob) {
+    let wav = blob, mt = 'audio/wav';
+    try { wav = await this.toWav(blob); } catch (e) { mt = (blob.type || 'audio/webm').split(';')[0]; }
+    const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = ko; r.readAsDataURL(wav); });
+    const all = await this.gemList(), lite = all.filter(n => /lite/.test(n)), order = [...lite, ...all.filter(n => !/lite/.test(n))].slice(0, 3);
+    this.gNoThink = this.gNoThink || {}; let last = null;
+    for (let qi = 0; qi < order.length; qi++) {
+      const name = order[qi], g = { temperature: 0, maxOutputTokens: 600 };
+      if (!this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' };
+      const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mt, data: b64 } }, { text: 'Trascrivi parola per parola quello che dice questa registrazione, in italiano. Rispondi solo con la trascrizione, senza virgolette né commenti. Se non si sente nessuna parola, rispondi con un trattino: -' }] }], generationConfig: g });
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
+      try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body, signal: ac.signal }); }
+      catch (x) { clearTimeout(tm); last = { gem: 0 }; continue; }
+      clearTimeout(tm);
+      if (!r.ok) { const msg = await r.text().catch(() => ''); if (r.status === 400 && /think/i.test(msg) && !this.gNoThink[name]) { this.gNoThink[name] = true; order.splice(qi + 1, 0, name); continue; } last = { gem: r.status, msg }; if ([429, 404, 500, 503].includes(r.status)) continue; throw last; }
+      const j = await r.json(), c = j.candidates && j.candidates[0];
+      const t = arr(c && c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join('').trim().replace(/^["«]|["»]$/g, '');
+      return t === '-' ? '' : t;
+    }
+    throw last || { gem: 0 };
+  }
   startVoice() {
     const s = this.state; startTilt();
+    if (s.ph === 'listen' && this.recr) { if (this.recr.state === 'recording') this.recr.stop(); return; }
     if (s.ph === 'listen' && this.rec) { this.rec.stop(); return; }
     if (s.ph === 'listen' || s.ph === 'think' || s.ph === 'speak') return;
     sfx('tap');
     window.speechSynthesis && window.speechSynthesis.cancel();
+    if (this.voiceViaGemini()) { this.startRecord(); return; }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { this.flashToast('Qui la voce non è disponibile: usa il microfono della tastiera'); if (!this.state.chatOpen) this.openType(); return; }
     try {
@@ -1631,6 +1718,8 @@ ${String(doc || '').slice(0, 12000)}`;
     return h('div', { key: 'ai', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${on ? P.dim : P.line2}`, borderRadius: 12 }, this.glass(on ? 'rgba(207,224,106,.04)' : undefined)) }, this.corners(on ? P.acc : undefined),
       this.head('INTELLIGENZA ARTIFICIALE', on ? '● ATTIVA' : null),
       this.seg([['gemini', 'Gemini · gratis'], ['claude', 'Claude · a consumo']], s.aiProv, k => { this.setState({ aiProv: k, akIn: '' }); }),
+      s.gk && h('div', { key: 'vg', style: css('display:flex;gap:10px;align-items:flex-start') }, this.box(this.voiceViaGemini(), () => this.setState({ voiceG: !this.voiceViaGemini() }), 'Voce con Gemini'),
+        h('span', { style: css(`font-size:11px;line-height:1.5;color:${P.dim}`) }, h('b', { style: { color: P.ink, fontWeight: 500 } }, 'Voce con Gemini'), ' — registra quello che dici e lo fa trascrivere a Gemini. Più affidabile sul telefono, un secondo più lenta.' + (s.voiceG == null ? ' Ora scelta in automatico per questo dispositivo.' : ''))),
       !cl && h('div', { key: 'fast', style: css('display:flex;gap:10px;align-items:flex-start') }, this.box(s.aiFast, () => this.setState(x => ({ aiFast: !x.aiFast })), 'Modalità veloce'),
         h('span', { style: css(`font-size:11px;line-height:1.5;color:${P.dim}`) }, h('b', { style: { color: P.ink, fontWeight: 500 } }, 'Modalità veloce'), ' — usa Gemini Flash-Lite: risposte più rapide, un po’ meno brillanti nei ragionamenti lunghi.' + (s.aiMs ? ` Ultima risposta in ${fmtN(Math.max(0.1, s.aiMs / 1000), 1)} s.` : ''))),
       h('span', { key: 's', style: css(`font-size:11.5px;line-height:1.6;color:${on ? P.ink : P.dim}`) }, on ? `VEGA ragiona con ${cl ? 'Claude' : 'Gemini'} (${model}): capisce frasi libere, registra più cose insieme, risponde e ricorda. Chiave ${key.slice(0, 6)}…${key.slice(-4)}.` : `Spenta: VEGA usa solo le risposte semplici calcolate sul telefono. Inserisci la tua chiave ${cl ? 'Anthropic' : 'Gemini'} per farla rispondere come un’intelligenza artificiale.`),
