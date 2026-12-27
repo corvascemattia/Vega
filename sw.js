@@ -1,6 +1,6 @@
 // VEGA offline cache: own files network-first (updates arrive at once), fonts cache-first; cache is the offline fallback.
-const CACHE = 'vega-13';
-const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './react.js', './react-dom.js',
+const CACHE = 'vega-14';
+const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './react.js', './react-dom.js', './anthropic-sdk.js',
   './firebase-app-compat.js', './firebase-auth-compat.js', './firebase-database-compat.js',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });

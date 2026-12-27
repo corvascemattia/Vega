@@ -71,7 +71,10 @@ const BOT = 'calc(env(safe-area-inset-bottom) + 64px)';
 
 /* Saved between visits (this device only). */
 const SAVE_KEY = 'vega-v3';
-const SAVED = ['items', 'habits', 'checks', 'profile', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const AI_MODEL = 'claude-opus-5-6'; /* Claude via your own Anthropic API key (Settings → Intelligenza artificiale) */
+const AK_KEY = 'vega-ak', GK_KEY = 'vega-gk';
+const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/'; /* Google Gemini with your own free AI Studio key */
+const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -94,7 +97,7 @@ const FB_CONFIG = {
 };
 const FB = (() => { try { if (!window.firebase) return null; const app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(FB_CONFIG); return { auth: firebase.auth(), db: firebase.database(), TS: firebase.database.ServerValue.TIMESTAMP }; } catch (e) { console.warn('cloud', e); return null; } })();
 /* What both devices share; view mode and onboarding stay per device. */
-const SHARED = ['items', 'habits', 'checks', 'profile', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const DEV_OLD = (() => { try { let d = localStorage.getItem('vega-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('vega-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
 const SES = Math.random().toString(36).slice(2, 8);
 /* One id per open window: the browser tab and the installed app on the same PC are two separate ends of the link. */
@@ -682,13 +685,15 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
     try { localStorage.removeItem('vega-v2'); } catch (e) {}
     const saved = load();
     SAVED.forEach(k => { if (saved[k] !== undefined && saved[k] !== null) this.state[k] = saved[k]; });
+    try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; } catch (e) {}
+    this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
     this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
@@ -721,13 +726,23 @@ class App extends React.Component {
     const root = FB.db.ref('users/' + uid); this.root = root; this.firstSnap = true; this.lastSync = null; this.liveBase = null; this.liveSeen = {};
     this.setState({ synced: false }); clearTimeout(this.syncT); this.syncT = setTimeout(() => this.setState({ synced: true }), 6000);
     root.child('state').remove().catch(() => {}); /* old demo data (v12 and before) */
+    const secRef = root.child('secret');
+    secRef.on('value', snap => {
+      const v = snap.val();
+      if (!v) { if (this.state.ak || this.state.gk) secRef.set({ ak: this.state.ak || '', gk: this.state.gk || '' }).catch(() => {}); return; }
+      const ak = typeof v.ak === 'string' ? v.ak : '', gk = typeof v.gk === 'string' ? v.gk : '';
+      if (ak !== this.state.ak) this.aiClient = null;
+      if (gk !== this.state.gk) this.gModels = null;
+      if (ak !== this.state.ak || gk !== this.state.gk) this.setState({ ak, gk });
+      try { localStorage.setItem(AK_KEY, ak); localStorage.setItem(GK_KEY, gk); } catch (e) {}
+    });
     const stRef = root.child('v3'), liveRef = root.child('live'), presRef = root.child('presence'), me = presRef.child(DEV), con = FB.db.ref('.info/connected');
     stRef.on('value', snap => this.onRemoteState(snap.val()));
     liveRef.on('value', snap => this.onLive(snap.val() || {}));
     presRef.on('value', snap => { const v = snap.val() || {}, now = Date.now(); this.setState({ others: Object.keys(v).filter(k => k !== DEV && v[k] && (!v[k].t || now - v[k].t < 180000)).map(k => Object.assign({ id: k }, v[k])) }); });
     con.on('value', snap => { const ok = !!snap.val(); this.setState({ cloudOk: ok }); if (ok) { me.onDisconnect().remove(); this.lastPres = null; this.presence(true); } });
     this.hb = setInterval(() => this.presence(true), 60000);
-    this.cloudOff = () => { stRef.off(); liveRef.off(); presRef.off(); con.off(); clearInterval(this.hb); try { me.remove(); } catch (e) {} };
+    this.cloudOff = () => { secRef.off(); stRef.off(); liveRef.off(); presRef.off(); con.off(); clearInterval(this.hb); try { me.remove(); } catch (e) {} };
   }
   cloudStop() { if (this.cloudOff) this.cloudOff(); this.cloudOff = null; this.root = null; clearTimeout(this.pushT); }
   sharedOf(st) { const o = {}; SHARED.forEach(k => { o[k] = st[k]; }); return o; }
@@ -892,7 +907,7 @@ class App extends React.Component {
   pickDay(k, remote) { if (!k || k === this.state.sel) return; sfx('click'); this.setState({ sel: k }); if (!remote && this.state.mirror) this.sendLive('day', { k }); }
   openType() { if (['think', 'speak', 'listen'].includes(this.state.ph)) return; this.setState({ typing: true, ph: this.state.ph === 'confirm' ? 'confirm' : 'input' }); this.later(() => this.inputRef.current && this.inputRef.current.focus(), 30); }
   wipe() {
-    this.setState({ items: [], habits: [], checks: {}, profile: null, screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
+    this.setState({ items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], screen: 'onb', step: 0, su: SU0(), wipeArm: false, log: [], detail: null, sel: todayKey() });
     this.flashToast('Tutti i dati cancellati');
   }
   startVoice() {
@@ -933,8 +948,7 @@ class App extends React.Component {
     this.push([{ t: '› ' + text, ink: '#e9ecd2' }, { t: 'VEGA › elaboro…', ink: '#6a6d55' }]);
     this.askAI(text).then(res => {
       this.setState(x => ({ log: x.log.slice(0, -1) }));
-      if (res && res.kind === 'answer' && res.text) return this.speak(res.text, true);
-      if (res && res.kind === 'capture' && res.title) return this.toConfirm(this.fromAI(res));
+      if (res) return this.fromAIRes(text, res);
       if (isQuestion(text)) this.speak(this.answer(text)); else this.toConfirm(parse(text));
     });
   }
@@ -950,33 +964,196 @@ class App extends React.Component {
     if (it.tipo === 'Nota' || it.tipo === 'Abitudine') it.time = '';
     it.fields = fieldsOf(it); return it;
   }
-  /* Uses window.claude.complete when the host provides it; otherwise VEGA reads your data locally (answer()). */
-  async askAI(text) {
-    if (!window.claude || !window.claude.complete) return null;
-    const s = this.state, W = this.stats(0), P0 = this.stats(-1), pr = s.profile || {}, tk = todayKey(), d = new Date();
-    const ag = Array.from({ length: 7 }, (_, i) => { const k = dkey(addDays(today0(), i)), ev = this.eventsOn(k), ts = this.tasksOn(k).filter(t => !t.done); return `${longDay(k)} (${k}): ` + ([...ev.map(e => e.time + ' ' + e.title), ...ts.map(t => '[attività] ' + t.title)].join(', ') || 'libero'); }).join('\n');
+  /* ───── Intelligenza artificiale: Claude with your own Anthropic API key ───── */
+  aiOn() { const s = this.state; return s.aiProv === 'claude' ? !!s.ak : !!s.gk; }
+  saveKey(k, prov) {
+    k = (k || '').trim(); prov = prov || this.state.aiProv;
+    const f = prov === 'claude' ? 'ak' : 'gk';
+    this.setState({ [f]: k, akIn: '' }); this.aiClient = null; this.gModels = null; this.gModel = null;
+    try { k ? localStorage.setItem(f === 'ak' ? AK_KEY : GK_KEY, k) : localStorage.removeItem(f === 'ak' ? AK_KEY : GK_KEY); } catch (e) {}
+    if (this.root) this.root.child('secret/' + f).set(k).catch(() => {});
+    sfx(k ? 'save' : 'click'); this.flashToast(k ? 'Intelligenza artificiale attiva' : 'Chiave rimossa');
+  }
+  aiContext() {
+    const s = this.state, W = this.stats(0), P0 = this.stats(-1), pr = s.profile || {}, tk = todayKey(), d = new Date(), c = s.checks || {};
+    const ag = Array.from({ length: 14 }, (_, i) => { const k = dkey(addDays(today0(), i)), ev = this.eventsOn(k), ts = this.tasksOn(k); return `${longDay(k)} (${k}): ` + ([...ev.map(e => `${e.time} ${e.title} [id ${e.id}]`), ...ts.map(t => `[attività${t.done ? ' fatta' : ''}] ${t.title} [id ${t.id}]`)].join(', ') || 'libero'); }).join('\n');
     const wk = x => `lavoro concentrato ${hrs(x.S.deep)}, sonno medio ${x.sleepAvg == null ? 'n.d.' : hrs(x.sleepAvg)}, allenamenti ${x.S.work}, spese ${euro(x.S.spend)}, abitudini ${x.sc.habits == null ? 'n.d.' : x.sc.habits + '%'}, indice ${x.index == null ? 'n.d.' : x.index}`;
-    const system = `Sei VEGA, l'assistente personale di ${pr.name || 'questa persona'} in un'app per organizzare la vita e migliorarsi ogni settimana. Rispondi SEMPRE in italiano e SOLO con un oggetto JSON valido, senza testo prima o dopo.
-Oggi è ${longDay(tk)} ${d.getFullYear()} (${tk}), ore ${pad2(d.getHours())}:${pad2(d.getMinutes())}.
-Personalità: ${PERSONA[s.persona].label} — ${PERSONA[s.persona].hint} Massimo 2 frasi brevi. Usa solo i dati qui sotto, non inventare numeri, niente emoji.
-OBIETTIVI SETTIMANALI: lavoro concentrato ${pr.deep}h, sonno ${pr.sleep}h a notte, ${pr.workouts} allenamenti, budget ${euro(pr.budget || 0)}.
+    const recent = arr(s.items).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 80).map(it => `- ${it.date || ''} ${it.tipo}${it.metric ? '/' + it.metric : ''}: ${it.title}${it.amount != null ? ' ' + euro(it.amount) + ' (' + (it.cat || '') + ')' : ''}${it.value != null ? ' valore ' + it.value : ''}${it.time ? ' ore ' + it.time : ''}${it.tipo === 'Attività' ? (it.done ? ' [fatta]' : ' [da fare]') : ''} [id ${it.id}]`).join('\n');
+    const late = this.overdue().map(t => `${t.title} (${relDay(t.date)})`).join(', ');
+    return `Oggi è ${longDay(tk)} ${d.getFullYear()} (${tk}), ore ${pad2(d.getHours())}:${pad2(d.getMinutes())}.
+PROFILO: ${pr.name || '—'}, usa VEGA dal ${pr.since ? longDay(pr.since) : '—'}.
+OBIETTIVI SETTIMANALI: lavoro concentrato ${pr.deep}h (chiave deep), sonno ${pr.sleep}h a notte (sleep), ${pr.workouts} allenamenti (workouts), budget ${euro(pr.budget || 0)} (budget).
 QUESTA SETTIMANA (fin qui): ${wk(W)}.
 SETTIMANA SCORSA: ${wk(P0)}.
-ABITUDINI: ${arr(s.habits).map(x => x.name).join(', ') || 'nessuna'}.
-AGENDA PROSSIMI 7 GIORNI:
+ABITUDINI: ${arr(s.habits).map(x => `${x.name} (oggi ${c[tk] && c[tk][x.id] ? 'fatta' : 'non ancora'}, serie ${streakOf(s, x.id)} giorni)`).join('; ') || 'nessuna'}.
+ATTIVITÀ IN RITARDO: ${late || 'nessuna'}.
+AGENDA PROSSIMI 14 GIORNI:
 ${ag}
-Se l'utente vuole registrare qualcosa, rispondi:
-{"kind":"capture","tipo":"Attività|Evento|Spesa|Nota|Abitudine|Misura","title":"titolo breve senza importo né data","date":"YYYY-MM-DD","time":"HH:MM oppure vuoto","amount":numero o null,"cat":"Cibo|Trasporti|Casa|Svago|Salute|Shopping|Altro","metric":"deep|sleep|workout oppure null","value":numero oppure null,"area":"Lavoro|Salute|Casa|Finanze|Personale|Crescita"}
-(Misura = ore di lavoro concentrato/studio, ore di sonno, oppure un allenamento fatto con i minuti in value.)
-In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
-{"kind":"answer","text":"risposta"}`;
-    this.hist = [...(this.hist || []), { role: 'user', content: text }].slice(-8);
+ULTIME VOCI REGISTRATE (le più recenti prima):
+${recent || 'nessuna'}
+COSE CHE SAI DI LUI (memoria a lungo termine):
+${arr(s.memory).map(m => '- ' + m.t).join('\n') || 'ancora niente'}`;
+  }
+  aiSystem() {
+    const s = this.state, pr = s.profile || {};
+    return `Sei VEGA, l'assistente personale di ${pr.name || 'questa persona'}: un'intelligenza artificiale dentro la sua app per organizzare la vita (agenda, attività, spese, sonno, lavoro concentrato, allenamenti, abitudini, note) e migliorarsi ogni settimana.
+Parla in italiano, in modo naturale, come un assistente vero che lo conosce: diretto, caldo ma asciutto, senza emoji e senza elenchi. Di solito 1-3 frasi: la risposta viene anche letta ad alta voce. Personalità scelta: ${PERSONA[s.persona].label} — ${PERSONA[s.persona].hint}
+Usa i dati qui sotto. Non inventare numeri o fatti: se un dato manca, dillo. Puoi ragionare, consigliare, pianificare, fare conti e collegare le cose (per esempio sonno e lavoro, spese e abitudini). Usa la memoria per adattarti a lui.
+
+Rispondi SEMPRE e SOLO con un oggetto JSON valido, senza testo fuori:
+{"reply":"quello che dici","actions":[...]}
+Azioni possibili (anche più di una, oppure nessuna):
+- {"type":"capture","tipo":"Attività|Evento|Spesa|Nota|Misura","title":"titolo breve senza importo né data","date":"YYYY-MM-DD","time":"HH:MM o vuoto","amount":numero o null,"cat":"Cibo|Trasporti|Casa|Svago|Salute|Shopping|Altro","metric":"deep|sleep|workout o null","value":numero o null,"area":"Lavoro|Salute|Casa|Finanze|Personale|Crescita"}
+  Misura = ore di lavoro concentrato o studio (deep, value in ore), ore di sonno (sleep, value in ore), un allenamento fatto (workout, value in minuti). Evento = ha un orario. Una frase con più cose = più capture.
+- {"type":"done","id":"id dell'attività"} segna come fatta un'attività esistente.
+- {"type":"delete","id":"id"} elimina una voce, solo se lo chiede esplicitamente.
+- {"type":"habit","name":"nome"} aggiunge un'abitudine giornaliera.
+- {"type":"check","name":"nome abitudine esistente"} spunta un'abitudine per oggi.
+- {"type":"goal","key":"deep|sleep|workouts|budget","value":numero} cambia un obiettivo settimanale, solo se lo chiede.
+- {"type":"remember","text":"fatto stabile su di lui"} quando scopri qualcosa di duraturo e utile (preferenze, routine, persone, lavoro, salute, obiettivi personali). Non ripetere cose già in memoria.
+- {"type":"forget","text":"parte del ricordo da togliere"} se un ricordo non è più vero o te lo chiede.
+- {"type":"open","panel":"index|deep|sleep|workout|spend|habits|tasks|notes|agenda","date":"YYYY-MM-DD opzionale"} apre una schermata quando chiede di vedere qualcosa.
+Quando registri qualcosa, nella reply conferma in poche parole cosa hai fatto.`;
+  }
+  aiMessages(text) {
+    const out = [];
+    arr(this.state.chat).slice(-24).forEach(m => { const role = m.r === 'u' ? 'user' : 'assistant'; if (!out.length && role !== 'user') return; if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += '\n' + m.t; else out.push({ role, content: m.t }); });
+    if (out.length && out[out.length - 1].role === 'user') out.pop();
+    out.push({ role: 'user', content: 'DATI AGGIORNATI\n' + this.aiContext() + '\n\nMESSAGGIO\n' + text });
+    return out;
+  }
+  parseAI(raw) {
+    raw = (raw || '').trim(); let res = null; const m = raw.match(/\{[\s\S]*\}/);
+    try { res = m ? JSON.parse(m[0]) : null; } catch (e) { res = null; }
+    if (!res || typeof res.reply !== 'string') res = { reply: raw.replace(/^\{[\s\S]*\}$/, '') || 'Fatto.', actions: [] };
+    return res;
+  }
+  askAI(text) {
+    const s = this.state;
+    if (s.aiProv === 'claude') return this.askClaude(text);
+    return s.gk ? this.askGemini(text) : Promise.resolve(null);
+  }
+  /* Picks the newest stable Flash models this key can use (names change over time, so they are read from the API). */
+  async gemList() {
+    if (this.gModels) return this.gModels;
+    const r = await fetch(GEM_API + 'models?pageSize=1000', { headers: { 'x-goog-api-key': this.state.gk } });
+    if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
+    const j = await r.json(), ver = n => (n.match(/gemini-([\d.]+)/) || [0, '0'])[1].split('.').map(Number);
+    const ok = arr(j.models).filter(m => arr(m.supportedGenerationMethods).includes('generateContent') && /^models\/gemini-[\d.]+-flash(-lite)?$/.test(m.name));
+    ok.sort((a, b) => { const x = ver(a.name), y = ver(b.name); return (y[0] - x[0]) || ((y[1] || 0) - (x[1] || 0)) || (/lite/.test(a.name) - /lite/.test(b.name)); });
+    const list = ok.filter(m => !/lite/.test(m.name)).concat(ok.filter(m => /lite/.test(m.name))).map(m => m.name);
+    this.gModels = list.length ? list : ['models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite'];
+    return this.gModels;
+  }
+  async askGemini(text) {
+    const contents = this.aiMessages(text).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+    const body = JSON.stringify({ systemInstruction: { parts: [{ text: this.aiSystem() }] }, contents, generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 4000 } });
     try {
-      const raw = await window.claude.complete({ system, max_tokens: 400, messages: this.hist });
-      const m = raw.match(/\{[\s\S]*\}/); const res = m ? JSON.parse(m[0]) : null;
-      this.hist = [...this.hist, { role: 'assistant', content: m ? m[0] : raw }].slice(-8);
-      return res;
-    } catch (e) { this.hist = this.hist.slice(0, -1); return null; }
+      const list = await this.gemList(), order = this.gModel ? [this.gModel, ...list.filter(n => n !== this.gModel)] : list;
+      let last = null;
+      for (const name of order.slice(0, 4)) {
+        const r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body });
+        if (r.status === 429 || r.status === 404 || r.status === 503) { last = { gem: r.status }; continue; }
+        if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
+        const j = await r.json(), c = j.candidates && j.candidates[0];
+        if (!c) return { reply: 'Su questo non posso aiutarti.', actions: [] };
+        this.gModel = name; if (this.state.gName !== name) this.setState({ gName: name });
+        return this.parseAI(arr(c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join(''));
+      }
+      throw last || { gem: 0 };
+    } catch (e) {
+      const st = e && e.gem, why = st === 400 && /API_KEY|api key/i.test(e.msg || '') || st === 401 ? 'Chiave Gemini non valida: controllala nelle impostazioni'
+        : st === 403 ? 'La chiave Gemini non è abilitata: controllala in AI Studio'
+        : st === 429 ? 'Gemini: quota gratuita finita per ora, rispondo da sola'
+        : st ? 'Gemini: errore ' + st + ', rispondo da sola' : 'Gemini non raggiungibile: rispondo da sola';
+      console.warn('gemini', e); this.flashToast(why);
+      return null;
+    }
+  }
+  async askClaude(text) {
+    const s = this.state; if (!s.ak || !window.Anthropic) return null;
+    if (!this.aiClient) this.aiClient = new window.Anthropic({ apiKey: s.ak, dangerouslyAllowBrowser: true });
+    try {
+      const msg = await this.aiClient.beta.messages.create({
+        model: AI_MODEL, max_tokens: 4000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'low' },
+        system: this.aiSystem(), messages: this.aiMessages(text),
+      });
+      if (msg.stop_reason === 'refusal') return { reply: 'Su questo non posso aiutarti.', actions: [] };
+      return this.parseAI(msg.content.filter(b => b.type === 'text').map(b => b.text).join(''));
+    } catch (e) {
+      const A = window.Anthropic;
+      const why = e instanceof A.AuthenticationError ? 'Chiave AI non valida: controllala nelle impostazioni'
+        : e instanceof A.PermissionDeniedError ? 'La chiave AI non ha i permessi per questo modello'
+        : e instanceof A.RateLimitError ? 'AI: troppe richieste, riprova tra poco'
+        : e instanceof A.BadRequestError ? 'AI: richiesta rifiutata (' + ((e.error && e.error.error && e.error.error.message) || e.message || '').slice(0, 80) + ')'
+        : e instanceof A.APIConnectionError ? 'AI non raggiungibile: rispondo da sola'
+        : e instanceof A.APIError ? 'AI: errore del servizio, rispondo da sola' : 'AI non disponibile';
+      console.warn('ai', e); this.flashToast(why);
+      return null;
+    }
+  }
+  /* Carry out what the AI decided, then say its reply. */
+  fromAIRes(text, res) {
+    const saved = [], opened = [], tk = todayKey();
+    let mem = arr(this.state.memory).slice(), prof = this.state.profile ? Object.assign({}, this.state.profile) : null, memN = 0;
+    arr(res.actions).forEach(a => {
+      if (!a || typeof a !== 'object') return;
+      try {
+        if (a.type === 'capture' && a.title) { if (a.tipo === 'Abitudine') this.addHabit(a.title); else saved.push(this.addItem(this.fromAI(a), true)); }
+        else if (a.type === 'done' && a.id) { const it = arr(this.state.items).find(i => i.id === a.id); if (it && !it.done) this.updItem(a.id, { done: true }); }
+        else if (a.type === 'delete' && a.id) { if (arr(this.state.items).some(i => i.id === a.id)) this.setState(x => ({ items: arr(x.items).filter(i => i.id !== a.id) })); }
+        else if (a.type === 'habit' && a.name) this.addHabit(a.name);
+        else if (a.type === 'check' && a.name) { const hb = arr(this.state.habits).find(x => x.name.toLowerCase() === String(a.name).toLowerCase()) || arr(this.state.habits).find(x => x.name.toLowerCase().includes(String(a.name).toLowerCase())); const c = this.state.checks || {}; if (hb && !(c[tk] && c[tk][hb.id])) this.toggleCheck(tk, hb.id); }
+        else if (a.type === 'goal' && prof && ['deep', 'sleep', 'workouts', 'budget'].includes(a.key) && +a.value >= 0) prof[a.key] = +a.value;
+        else if (a.type === 'remember' && a.text && !mem.some(m => m.t.toLowerCase() === String(a.text).toLowerCase())) { mem.push({ id: uid(), t: cap1(String(a.text).trim()), ts: Date.now() }); memN++; }
+        else if (a.type === 'forget' && a.text) { const q = String(a.text).toLowerCase(); mem = mem.filter(m => !m.t.toLowerCase().includes(q)); }
+        else if (a.type === 'open' && a.panel) opened.push(a);
+      } catch (e) { console.warn('action', a, e); }
+    });
+    const chat = [...arr(this.state.chat), { r: 'u', t: text, ts: Date.now() }, { r: 'a', t: res.reply, ts: Date.now() }].slice(-40);
+    const patch = { chat, memory: mem }; if (prof && JSON.stringify(prof) !== JSON.stringify(this.state.profile)) patch.profile = prof;
+    this.setState(patch);
+    if (saved.length) {
+      const p = saved[0], dest = { Evento: 'cal', Attività: 'cal' }[p.tipo] || 'review';
+      if (p.date && (p.tipo === 'Evento' || p.tipo === 'Attività')) this.setState({ sel: p.date });
+      this.setState(x => ({ absorb: saved.length > 1 ? saved.length + ' voci' : p.title, absN: (x.absN || 0) + 1, flash: dest }));
+      saved.forEach(it => this.push([{ t: '✓ ' + it.title.toLowerCase() + ' · ' + DEST[it.tipo], ink: '#cfe06a' }]));
+      try { navigator.vibrate && navigator.vibrate([18, 60, 28]); } catch (e) {}
+      this.later(() => { sfx('save'); this.setState(x => ({ pulse: (x.pulse || 0) + 1 })); }, 560);
+      clearTimeout(this.absT); this.absT = setTimeout(() => this.setState({ absorb: null }), 900);
+      clearTimeout(this.flT); this.flT = setTimeout(() => this.setState({ flash: null }), 2600);
+      if (this.root && this.state.others.length) { this.sendLive('save', { title: saved.length > 1 ? saved.length + ' voci' : p.title }); this.later(() => this.setState(x => ({ sendN: x.sendN + 1 })), 950); }
+    }
+    if (memN) this.later(() => this.flashToast('VEGA ha imparato qualcosa su di te'), 1200);
+    this.speak(res.reply || 'Fatto.', true);
+    const o = opened[0];
+    if (o) this.later(() => {
+      const P = { index: { t: 'index', w: 0 }, habits: { t: 'habits', w: 0 }, tasks: { t: 'tasks' }, notes: { t: 'notes' } }[o.panel] || (METRIC[o.panel] ? { t: 'metric', k: o.panel, w: 0 } : null);
+      if (o.panel === 'agenda') { this.go('cal'); if (/^\d{4}-\d\d-\d\d$/.test(o.date || '')) this.pickDay(o.date); }
+      else if (P) this.openDetail(P);
+    }, 900);
+  }
+  aiBlock() {
+    const s = this.state, cl = s.aiProv === 'claude', key = cl ? s.ak : s.gk, on = !!key, mem = arr(s.memory);
+    const model = cl ? AI_MODEL : (s.gName || '').replace('models/', '') || 'Gemini Flash';
+    const save = () => { const k = s.akIn.trim(); if (cl && !/^sk-ant-/.test(k)) return this.flashToast('La chiave Claude inizia con sk-ant-'); if (!cl && k.length < 20) return this.flashToast('Chiave troppo corta: copiala intera'); this.saveKey(k); };
+    return h('div', { key: 'ai', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${on ? P.dim : P.line2}`, borderRadius: 12 }, this.glass(on ? 'rgba(207,224,106,.04)' : undefined)) }, this.corners(on ? P.acc : undefined),
+      this.head('INTELLIGENZA ARTIFICIALE', on ? '● ATTIVA' : null),
+      this.seg([['gemini', 'Gemini · gratis'], ['claude', 'Claude · a consumo']], s.aiProv, k => { this.setState({ aiProv: k, akIn: '' }); }),
+      h('span', { key: 's', style: css(`font-size:11.5px;line-height:1.6;color:${on ? P.ink : P.dim}`) }, on ? `VEGA ragiona con ${cl ? 'Claude' : 'Gemini'} (${model}): capisce frasi libere, registra più cose insieme, risponde e ricorda. Chiave ${key.slice(0, 6)}…${key.slice(-4)}.` : `Spenta: VEGA usa solo le risposte semplici calcolate sul telefono. Inserisci la tua chiave ${cl ? 'Anthropic' : 'Gemini'} per farla rispondere come un’intelligenza artificiale.`),
+      h('div', { key: 'f', style: css('display:flex;gap:8px;align-items:flex-end') },
+        this.fld(s.akIn, v => this.setState({ akIn: v }), (on ? 'Nuova chiave ' : 'Chiave ') + (cl ? '(sk-ant-…)' : 'Gemini (AIza…)'), null, { type: 'password', autoComplete: 'off', spellCheck: false, onKeyDown: e => { if (e.key === 'Enter' && s.akIn.trim()) save(); } }),
+        this.btn('SALVA', save, 'pri')),
+      h('span', { key: 'h', style: css(`font-size:10px;line-height:1.6;color:${P.mute}`) }, cl ? 'La crei su platform.claude.com → API Keys (account Anthropic tuo, a consumo). Resta solo nel tuo database privato e su questi dispositivi. Consiglio: imposta un limite di spesa mensile.'
+        : 'Gratis, senza carta: la crei su aistudio.google.com → Get API key. Resta solo nel tuo database privato e su questi dispositivi. Nota: col piano gratuito Google può usare le domande (con i dati che VEGA invia) per migliorare i suoi prodotti. Se finisci la quota del giorno, VEGA risponde da sola.'),
+      on && h('span', { key: 'r', onClick: () => this.saveKey(''), role: 'button', style: { cursor: 'pointer', fontSize: 11, color: P.warn, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Rimuovi la chiave'),
+      h('div', { key: 'm', style: css(`display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:10px;border-top:1px solid ${P.row}`) },
+        this.head('COSA SA DI TE · ' + mem.length, arr(s.chat).length ? 'NUOVA CONVERSAZIONE' : null, () => { this.setState({ chat: [] }); this.flashToast('Conversazione azzerata, i ricordi restano'); }),
+        !mem.length ? this.empty(this.aiOn() ? 'Ancora niente. Parlale di te: impara man mano.' : 'La memoria si riempie quando l’intelligenza artificiale è attiva.') :
+          mem.map(m => h('div', { key: m.id, style: css(`display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid ${P.row};font-size:12px;line-height:1.5`) }, h('span', { style: { flex: 1, color: P.ink } }, m.t),
+            h('span', { onClick: () => this.setState(x => ({ memory: arr(x.memory).filter(y => y.id !== m.id) })), role: 'button', 'aria-label': 'Dimentica', style: { cursor: 'pointer', color: P.faint, fontSize: 15, lineHeight: 1 } }, '×')))));
   }
   speak(full, fromAI) {
     if (!fromAI) full = PERSONA[this.state.persona].wrap(full);
@@ -1154,6 +1331,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
         h('div', { style: st(`position:absolute;top:2px;width:16px;height:16px;border-radius:8px;background:${P.bg};transition:left .2s`, { left: s[key] ? 18 : 2 }) })));
     return [
       this.accountBlock(),
+      this.aiBlock(),
       this.tapCard('pf', () => this.openDetail({ t: 'profile' }), [
         h('div', { key: 'h' }, this.head('PROFILO', 'MODIFICA ›')),
         h('span', { key: 'n', style: css(`font:500 30px/1 ${BIG};color:${P.hi}`) }, (pr.name || '—').toUpperCase()),
@@ -1949,7 +2127,7 @@ In tutti gli altri casi (domande, consigli, pianificazione) rispondi:
   ready() { const s = this.state; return !FB || s.offline || (!!s.user && s.synced); }
   fromRemote(v) {
     const o = {};
-    SHARED.forEach(k => { o[k] = k === 'items' || k === 'habits' ? arr(v[k]) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
+    SHARED.forEach(k => { o[k] = k === 'items' || k === 'habits' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
     return o;
   }
 }
