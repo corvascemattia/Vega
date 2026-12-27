@@ -700,7 +700,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, gh: '', ghIn: '', code: null, codeLog: [], chatOpen: false, chatQ: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -965,15 +965,16 @@ class App extends React.Component {
     const s = this.state, text = s.text.trim();
     if (!text || s.ph === 'think' || s.ph === 'speak') return;
     if (s.ph === 'confirm') return this.confirm();
-    this.setState({ screen: 'home', ph: 'think', text: '', typing: false, detail: null });
+    this.setState({ screen: 'home', ph: 'think', text: '', typing: false, detail: null, chatQ: text });
     this.push([{ t: '› ' + text, ink: '#e9ecd2' }, { t: 'VEGA › elaboro…', ink: '#6a6d55' }]);
     let streamed = false;
     const setLast = t => this.setState(x => { const lg = x.log.slice(); lg[lg.length - 1] = Object.assign({}, lg[lg.length - 1], { t, ink: '#f3f5e2' }); return { log: lg, ph: 'speak' }; });
-    const onDelta = t => { if (!t) return; if (!streamed) { streamed = true; kick(); } setLast(t); };
+    const onDelta = t => { if (!t) return; if (!streamed) { streamed = true; kick(); } if (t.length > 170) this.openChatAuto(); setLast(t); };
     this.askAI(text, onDelta).then(res => {
       if (res && streamed) { setLast(res.reply || 'Fatto.'); return this.fromAIRes(text, res, true); }
       this.setState(x => ({ log: x.log.slice(0, -1) }));
       if (res) return this.fromAIRes(text, res);
+      this.setState({ chatQ: '' });
       if (isQuestion(text)) this.speak(this.answer(text)); else this.toConfirm(parse(text));
     });
   }
@@ -1050,10 +1051,16 @@ COME TI ADATTI A LUI
 - Adegua il tono al suo modo di scrivere (più scherzoso se scherza, più asciutto se va di fretta). Personalità scelta nell'app: ${PERSONA[s.persona].label} — ${PERSONA[s.persona].hint}
 - Quando pianifichi o sposti impegni, rispetta le sue abitudini e i vincoli che conosci; evita sovrapposizioni e giornate troppo piene, e se le vedi faglielo notare.
 - Quando scopri qualcosa di stabile e utile su di lui (preferenze, routine, vincoli, persone, gusti, anche il tipo di umorismo che gli piace) salvalo con "remember".
-- Se è utile, proponi tu qualcosa in una frase (un conflitto in agenda, un'attività in ritardo, una pausa), ma senza fare la predica.
+
+PARTNER STRATEGICO
+Non sei un semplice registro di compiti: sei il suo partner strategico per crescere.
+- Collega sempre i dati ai suoi obiettivi (obiettivi settimanali, scadenze, esami, progetti, abitudini che vuole costruire, quello che sai dalla memoria) e chiediti cosa lo avvicina o lo allontana da essi.
+- Genera insight proattivi: tendenze nei numeri (sonno, lavoro concentrato, spese, allenamenti, abitudini), cause probabili, rischi in arrivo (settimane troppo piene, scadenze senza tempo dedicato, abitudini che stanno cedendo). Quando registri qualcosa, se è rilevante aggiungi in breve cosa significa rispetto ai suoi obiettivi.
+- Quando c'è una decisione da prendere (come organizzare la settimana, cosa sacrificare, come preparare un esame) proponi due o tre scenari concreti, con i pro e i contro di ciascuno e quello che consiglieresti tu e perché.
+- Analizza le sue abitudini con spirito critico e onestà: riconosci i progressi, ma se qualcosa non funziona dillo chiaramente e proponi un correttivo pratico. Sincero, mai moralista.
 
 STILE
-Italiano naturale, caldo ma asciutto, niente emoji, niente markdown né elenchi: la risposta viene anche letta ad alta voce. Di solito 1-3 frasi; più lunga solo quando serve davvero (un piano, una barzelletta, una spiegazione). Sui suoi dati non inventare numeri o fatti: se un dato manca, dillo.
+Italiano naturale, articolato e discorsivo, mai telegrafico. Ragiona come un consulente attento: spiega il perché delle cose, collega i fatti, arriva a una conclusione o a un consiglio. Organizza le risposte in paragrafi logici separati da una riga vuota (nel JSON usa \n\n): per domande, analisi, pianificazione e consigli di solito 2-4 paragrafi; per una semplice conferma di qualcosa che hai registrato basta un paragrafo breve, con un insight se utile. Niente emoji, niente markdown, niente elenchi puntati: la risposta viene anche letta ad alta voce. Sui suoi dati non inventare numeri o fatti: se un dato manca, dillo.
 
 Rispondi SEMPRE e SOLO con un oggetto JSON valido, senza testo fuori:
 {"reply":"quello che dici","actions":[...]}
@@ -1070,7 +1077,7 @@ Azioni possibili (anche più di una, oppure nessuna — per barzellette e chiacc
 - {"type":"remember","text":"fatto stabile su di lui"}; {"type":"forget","text":"parte del ricordo da togliere"}.
 - {"type":"open","panel":"index|deep|sleep|workout|spend|habits|tasks|notes|agenda","date":"YYYY-MM-DD opzionale"} apre una schermata quando chiede di vedere qualcosa.
 - {"type":"code","request":"descrizione chiara e completa della modifica"} quando chiede di cambiare l'app stessa (aspetto, testi, pulsanti, schermate, nuove funzioni). Non modifichi tu il codice qui: avvii una procedura che legge il codice, prepara la modifica e gliela mostra prima di pubblicarla. Nella reply digli che ci lavori e che gliela mostri prima di pubblicarla. Modifica dell'app ≠ registrare dati: per dati usa capture.
-Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole cosa hai fatto.`;
+Quando registri, sposti o cambi qualcosa, nella reply conferma chiaramente cosa hai fatto.`;
   }
   aiMessages(text) {
     const out = [];
@@ -1222,8 +1229,8 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
 Rispondi SOLO con un oggetto JSON valido:
 {"memory":["..."],"brief":"...","note":"..."}
 - memory: la sua memoria a lungo termine riscritta e migliorata. Tieni i ricordi ancora veri, unisci i doppioni, togli quelli superati o smentiti, aggiungi quello che hai capito con sicurezza dalle conversazioni e dagli schemi nei dati (routine, orari preferiti, giorni pieni, vincoli, persone, gusti, cosa lo aiuta). Frasi brevi in terza persona, massimo 30. Non inventare.
-- brief: 1-2 frasi da dirgli oggi quando apre l'app, senza saluto iniziale: cosa conta oggi (impegni, scadenze, attività in ritardo) in base ai dati, nel suo stile.
-- note: 1-2 frasi con un'osservazione o un consiglio concreto per questa settimana basato sui suoi dati e su quello che sai di lui.
+- brief: 2-3 frasi da dirgli oggi quando apre l'app, senza saluto iniziale: cosa conta oggi (impegni, scadenze, attività in ritardo) e la priorità strategica della giornata rispetto ai suoi obiettivi.
+- note: 3-4 frasi da partner strategico: analizza con onestà come stanno andando le sue abitudini e i suoi numeri rispetto agli obiettivi, indica la tendenza più importante e proponi un'azione concreta per questa settimana.
 Italiano, niente emoji, niente markdown.`;
     const chat = arr(s.chat).slice(-40).map(m => (m.r === 'u' ? 'LUI: ' : 'VEGA: ') + m.t).join('\n');
     try {
@@ -1422,6 +1429,31 @@ ${String(doc || '').slice(0, 12000)}`;
         this.head('ULTIME MODIFICHE · ' + log.length, on && !log[0].undo ? 'ANNULLA L’ULTIMA' : null, () => this.codeUndo(log[0])),
         log.slice(0, 6).map(e => h('div', { key: e.sha, style: css(`display:flex;gap:10px;padding:6px 0;border-bottom:1px solid ${P.row};font-size:11.5px;line-height:1.5`) }, h('span', { style: { color: P.faint, whiteSpace: 'nowrap' } }, relDay(dkey(new Date(e.ts)))), h('span', { style: { flex: 1, color: P.ink } }, e.summary)))));
   }
+  /* ───── Conversation history: a scrollable sheet so long answers can be read calmly ───── */
+  openChatAuto() { if (!this.state.desk && !this.state.chatOpen && this.state.screen === 'home') this.setState({ chatOpen: true, typing: false }); }
+  chatSheet() {
+    const s = this.state; if (!s.chatOpen) return null;
+    const close = () => { this.chatStick = true; this.setState({ chatOpen: false }); };
+    const msgs = arr(s.chat).slice(-40), busy = !!s.chatQ && (s.ph === 'think' || s.ph === 'speak');
+    const bubble = (key, me, t, ts) => h('div', { key, style: css(`display:flex;flex-direction:column;gap:3px;max-width:88%;align-self:${me ? 'flex-end' : 'flex-start'};align-items:${me ? 'flex-end' : 'flex-start'}`) },
+      h('span', { style: css(`font-size:8.5px;letter-spacing:.2em;color:${P.faint}`) }, (me ? 'TU' : 'VEGA') + (ts ? ' · ' + clock(new Date(ts)) : '')),
+      h('div', { style: css(`font-size:13.5px;line-height:1.7;white-space:pre-line;padding:10px 13px;border-radius:12px;color:${me ? P.dim : P.ink};border:1px solid ${me ? P.line2 : `rgba(${P.rgb},.28)`};background:${me ? 'rgba(255,255,255,.02)' : `rgba(${P.rgb},.06)`}`) }, t));
+    const scrollRef = el => { if (el && this.chatStick !== false) el.scrollTop = el.scrollHeight; };
+    return h('div', { key: 'chat', style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40, background: 'rgba(7,7,5,.6)', display: 'flex', alignItems: s.desk ? 'center' : 'flex-end', justifyContent: 'center', padding: s.desk ? 20 : 0, animation: 'fadein .25s backwards' }, onClick: close },
+      h('div', { onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': 'Conversazione con VEGA', style: Object.assign({ width: '100%', maxWidth: 680, height: s.desk ? '82vh' : 'calc(100% - env(safe-area-inset-top) - 40px)', display: 'flex', flexDirection: 'column', border: `1px solid ${P.line2}`, borderRadius: s.desk ? 16 : '16px 16px 0 0', animation: s.desk ? 'modalin .35s backwards' : 'sheetup .35s backwards', overflow: 'hidden' }, this.glass('rgba(12,13,9,.97)')) },
+        h('div', { style: css(`display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid ${P.row}`) },
+          h('span', { style: css(LBL + `;color:${P.acc}`) }, 'CONVERSAZIONE · ' + msgs.length),
+          h('span', { onClick: close, role: 'button', 'aria-label': 'Chiudi', style: { cursor: 'pointer', padding: '4px 8px', color: P.dim, fontSize: 15 } }, '✕')),
+        h('div', { ref: scrollRef, onScroll: e => { const el = e.currentTarget; this.chatStick = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }, style: css('flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:14px') },
+          !msgs.length && !busy && h('span', { style: css(`margin:auto;font-size:12.5px;color:${P.mute};text-align:center;line-height:1.6`) }, 'Ancora nessuna conversazione.\nScrivimi qualcosa: qui trovi sempre tutto lo storico.'),
+          msgs.map((m, i) => bubble(i, m.r === 'u', m.t, m.ts)),
+          busy && bubble('q', true, s.chatQ, Date.now()),
+          busy && bubble('a', false, s.ph === 'think' ? '…' : this.line(), 0)),
+        h('div', { style: css(`display:flex;align-items:center;gap:10px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px) 16px;border-top:1px solid ${P.row}`) },
+          h('span', { style: { color: P.acc } }, '›'),
+          this.inputEl({ fontSize: 16 }),
+          h('div', { onClick: () => { this.chatStick = true; this.submit(); }, role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600;flex:none', { background: P.ink, color: P.bg, opacity: s.text.trim() ? 1 : .4 }) }, 'INVIA'))));
+  }
   aiInsight() { const n = this.state.aiNote; return n && n.day === todayKey() && n.note ? n.note : null; }
   /* Carry out what the AI decided, then say its reply. */
   fromAIRes(text, res, streamed) {
@@ -1445,7 +1477,7 @@ ${String(doc || '').slice(0, 12000)}`;
       } catch (e) { console.warn('action', a, e); }
     });
     const chat = [...arr(this.state.chat), { r: 'u', t: text, ts: Date.now() }, { r: 'a', t: res.reply, ts: Date.now() }].slice(-40);
-    const patch = { chat, memory: mem }; if (prof && JSON.stringify(prof) !== JSON.stringify(this.state.profile)) patch.profile = prof;
+    const patch = { chat, memory: mem, chatQ: '' }; if (prof && JSON.stringify(prof) !== JSON.stringify(this.state.profile)) patch.profile = prof;
     this.setState(patch);
     if (saved.length) {
       const p = saved[0], dest = { Evento: 'cal', Attività: 'cal' }[p.tipo] || 'review';
@@ -1496,18 +1528,20 @@ ${String(doc || '').slice(0, 12000)}`;
           mem.map(m => h('div', { key: m.id, style: css(`display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid ${P.row};font-size:12px;line-height:1.5`) }, h('span', { style: { flex: 1, color: P.ink } }, m.t),
             h('span', { onClick: () => this.setState(x => ({ memory: arr(x.memory).filter(y => y.id !== m.id) })), role: 'button', 'aria-label': 'Dimentica', style: { cursor: 'pointer', color: P.faint, fontSize: 15, lineHeight: 1 } }, '×')))));
   }
+  readMs(t) { return Math.max(10000, String(t || '').length * 75); } /* time to read a reply before it fades */
   speak(full, fromAI, instant) {
     if (!fromAI) full = PERSONA[this.state.persona].wrap(full);
     if (this.state.voice && window.speechSynthesis) {
       try { const u = new SpeechSynthesisUtterance(full); u.lang = 'it-IT'; u.rate = 1.02; const v = window.speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('it')); if (v) u.voice = v; u.onboundary = kick; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
     }
-    if (instant) { this.setState(x => { const lg = x.log.slice(), i = lg.map(l => l.t).lastIndexOf(full), ln = i >= 0 ? lg.splice(i, 1)[0] : { ts: clock(new Date()), t: full, ink: '#f3f5e2' }; return { log: [...lg, ln].slice(-14), ph: 'idle', lineUntil: Date.now() + 8000 }; }); return; }
+    if (instant) { this.setState(x => { const lg = x.log.slice(), i = lg.map(l => l.t).lastIndexOf(full), ln = i >= 0 ? lg.splice(i, 1)[0] : { ts: clock(new Date()), t: full, ink: '#f3f5e2' }; return { log: [...lg, ln].slice(-14), ph: 'idle', lineUntil: Date.now() + this.readMs(full) }; }); return; }
+    if (full.length > 170) this.openChatAuto();
     this.setState({ ph: 'speak' }); this.push([{ t: '', ink: '#f3f5e2' }]);
     let i = 0;
     const iv = setInterval(() => {
       i += 2; if (/ /.test(full.slice(i - 2, i)) || i === 2) kick();
       this.setState(x => { const lg = x.log.slice(); lg[lg.length - 1] = { ...lg[lg.length - 1], t: full.slice(0, i) }; return { log: lg }; });
-      if (i >= full.length) { clearInterval(iv); this.later(() => this.setState({ ph: 'idle', lineUntil: Date.now() + 6000 }), 500); }
+      if (i >= full.length) { clearInterval(iv); this.later(() => this.setState({ ph: 'idle', lineUntil: Date.now() + this.readMs(full) }), 500); }
     }, 26);
     this.timers.push(iv);
   }
@@ -1778,9 +1812,10 @@ ${String(doc || '').slice(0, 12000)}`;
       this.beatEls(coreY + coreS * .2, Math.max(20, boxY - coreY - coreS * .2 - 10), { top: boxY }),
       h('div', { style: st('position:absolute;left:0;right:0;padding:0 32px;height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;pointer-events:none', { bottom: `calc(${BOT} + 34px)` }) },
         this.absorbEl(-(boxY - coreY), 30),
-        showLine && h('span', { key: 'line' + s.absN, style: st('font-size:13px;line-height:1.65;text-wrap:balance;transition:color .3s;animation:rise .5s both;text-shadow:0 0 12px #070705,0 0 4px #070705', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
+        showLine && h('span', { key: 'line' + s.absN, onClick: () => this.setState({ chatOpen: true }), style: st('font-size:13px;line-height:1.65;text-wrap:balance;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;pointer-events:auto;cursor:pointer;transition:color .3s;animation:rise .5s both;text-shadow:0 0 12px #070705,0 0 4px #070705', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line()),
         typing && h('div', { style: { pointerEvents: 'auto', width: '100%' } }, this.inputEl({ fontSize: 16, textAlign: 'center' })),
         ph === 'confirm' && h('div', { style: { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textShadow: '0 0 12px #070705' } }, this.confirmBlock())),
+      !typing && ph !== 'confirm' && h('div', { onClick: () => this.setState({ chatOpen: true }), role: 'button', 'aria-label': 'Storico della conversazione', style: st('position:absolute;left:14px;cursor:pointer;padding:12px;font-size:9px;letter-spacing:.2em;line-height:1;-webkit-tap-highlight-color:transparent', { bottom: `calc(${BOT} + 6px)`, color: P.faint }) }, 'STORICO'),
       !typing && ph !== 'confirm' && h('div', { onClick: () => this.openType(), role: 'button', 'aria-label': 'Scrivi a VEGA', style: st('position:absolute;right:14px;cursor:pointer;padding:12px;font-size:15px;line-height:1;-webkit-tap-highlight-color:transparent', { bottom: `calc(${BOT} + 4px)`, color: P.faint }) }, '⌨'));
   }
 
@@ -1911,10 +1946,11 @@ ${String(doc || '').slice(0, 12000)}`;
             h('div', { style: css(`position:absolute;right:-8%;bottom:20%;padding:5px 9px;background:${P.acc};color:${P.bg};font-size:10px;font-weight:600`) }, s.parsed ? `→ ${s.parsed.tipo.toLowerCase()} · ${(s.parsed.area || '').toLowerCase()}` : (nx ? `→ ${nx.time} · ${nx.title.toLowerCase()}` : `→ ${arr(s.items).length} voci`)))),
         h('div', { style: css('min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;max-width:560px;position:relative;width:100%') },
           this.absorbEl(-(coreS * .5 + 60), 40),
-          ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && this.lineOn() && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:balance;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
+          ph === 'confirm' ? this.confirmBlock(true) : !s.absorb && this.lineOn() && h('span', { key: 'dl' + s.absN, style: st('font-size:15px;line-height:1.6;text-wrap:pretty;white-space:pre-line;max-height:34vh;overflow-y:auto;animation:rise .5s both', { color: ph === 'listen' ? P.dim : P.ink }) }, this.line())),
         h('div', { style: css(`width:min(560px,100%);display:flex;align-items:center;gap:10px;margin-top:14px;padding:0 6px 0 16px;height:48px;border:1px solid ${P.line2};border-radius:12px;background:rgba(7,7,5,.5)`) },
           h('span', { style: { color: P.acc } }, '›'),
           this.inputEl({ fontSize: 14 }),
+          h('div', { onClick: () => this.setState({ chatOpen: true }), role: 'button', title: 'Storico della conversazione', style: st('cursor:pointer;padding:9px 10px;font-size:9.5px;letter-spacing:.16em;flex:none', { color: P.dim }) }, 'STORICO'),
           h('div', { onClick: () => s.text.trim() ? this.submit() : this.startVoice(), role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600', { background: ph === 'listen' ? P.warn : P.ink, color: P.bg }) }, s.text.trim() ? 'INVIA' : ph === 'listen' ? 'STOP' : 'VOCE'))),
       h('div', { style: css('display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto') }, this.pane('obiettivi settimanali', 'sett. ' + isoWeek(new Date()), this.targetRows(), { flex: 'none' }), this.habitsCard(), this.todayPane()));
   }
@@ -1959,7 +1995,7 @@ ${String(doc || '').slice(0, 12000)}`;
     if (FB && !s.authReady) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep } });
     if (FB && !s.user && !s.offline) return this.renderLogin();
     if (FB && s.user && !s.synced) return h('div', { style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: P.deep, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14 } }, h(Core, { key: 'sync', size: 180, count: 700, state: 'working', calm: s.calm }), h('span', { style: css(LBL + ';letter-spacing:.3em') }, h(Decode, { text: 'SINCRONIZZO' })));
-    return h(React.Fragment, null, s.desk ? this.renderDesk() : this.renderPhone(), this.codeSheet(), this.safeBanner()); }
+    return h(React.Fragment, null, s.desk ? this.renderDesk() : this.renderPhone(), this.chatSheet(), this.codeSheet(), this.safeBanner()); }
   /* ───── Account, link badge, remote control ───── */
   deskOther() { return this.state.others.find(o => o.kind === 'desk'); }
   linkBadge(phone) {

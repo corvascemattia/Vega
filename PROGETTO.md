@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 16 → 17) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-16` → `vega-17`).
+1. Aumentare `var V` nel loader di `index.html` (es. 18 → 19) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-17` → `vega-18`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -83,6 +83,11 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - **Senza chiave, quota finita o errore:** risposte locali (`answer()`) e riconoscimento frasi (`parse()`).
 - **In futuro:** per non esporre le chiavi nel browser si può mettere un piccolo server (Cloudflare Worker o Firebase Functions) come tramite.
 
+### Conversazione e stile (dalla v17)
+- `chatSheet()` mostra lo storico (`chat`, ultimi 40 messaggi) con la risposta in arrivo (`chatQ` = domanda in corso). Si apre con STORICO (telefono in basso a sinistra, PC accanto al campo di testo), toccando la frase sotto il nucleo, oppure da sola sul telefono quando la risposta supera i 170 caratteri (`openChatAuto()`).
+- Una risposta resta a video per `readMs()`: 75 ms per carattere, almeno 10 s.
+- `aiSystem()` contiene le sezioni PARTNER STRATEGICO (insight, scenari con pro e contro, analisi critica delle abitudini rispetto agli obiettivi) e STILE (paragrafi separati da `\n\n`, niente elenchi). Anche il brief e la nota della riflessione quotidiana hanno un taglio strategico.
+
 ### VEGA modifica il proprio codice (dalla v16)
 - **Come funziona:** quando il proprietario chiede di cambiare l'app, l'AI della chat restituisce l'azione `{"type":"code","request":...}`. `codeStart()` legge `app.js`, `index.html` e `PROGETTO.md` dalla repository tramite le API di GitHub e chiede all'AI (modello completo, `codeSystem()`) delle sostituzioni `{find, replace}`. Poi controlla la proposta:
   - ogni `find` deve comparire una sola volta;
@@ -114,6 +119,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v17 | Storico della conversazione scorrevole (pulsante STORICO, si apre da solo per le risposte lunghe sul telefono), risposte che restano a video in base alla lunghezza, stile articolato in paragrafi e ruolo da partner strategico (insight, scenari, analisi critica delle abitudini) |
 | v16 | VEGA modifica il proprio codice su richiesta: legge da GitHub, propone, controlla, pubblica dopo conferma; annulla; modalità sicura con app-ok.js. Inoltre: risposte in streaming e modalità veloce |
 | v15 | AI specializzata negli impegni ma libera di chiacchierare; schemi della tua vita nel contesto; sposta/rinomina impegni; riflessione quotidiana che aggiorna la memoria, briefing e consiglio |
 | v14 | Risposte con intelligenza artificiale (Gemini gratis o Claude, chiave propria), azioni multiple, memoria a lungo termine, conversazione sincronizzata |
