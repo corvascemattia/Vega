@@ -560,6 +560,7 @@ const fmtN = (v, d = 1) => (Math.round((+v || 0) * Math.pow(10, d)) / Math.pow(1
 const euro = v => '€' + fmtN(v, 2).replace(/,(\d)$/, ',$10');
 const hrs = v => fmtN(v) + 'h';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const normStr = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const cap1 = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const timeMin = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 
@@ -710,7 +711,7 @@ class App extends React.Component {
     try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; this.state.gh = localStorage.getItem(GH_KEY) || ''; } catch (e) {}
     this.state.codeLog = arr(this.state.codeLog);
     this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
-    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i); this.state.checks = this.state.checks || {};
+    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && normStr(y.name) === normStr(x.name)) === i); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
@@ -1788,7 +1789,7 @@ ${String(doc || '').slice(0, 12000)}`;
         step === 1 && [T(`OBIETTIVI${name ? ', ' + name.toUpperCase() : ''}`), S('Ogni settimana ti misuro contro questi numeri e contro te stesso della settimana prima. Puoi cambiarli quando vuoi.'),
           h('div', { key: 'g', style: css('display:flex;flex-direction:column;gap:6px') }, TGT.map(([k, l, u, d, mn, mx, f]) => this.stepper(k, l, u, f(su[k]), () => set({ [k]: Math.max(mn, Math.round((su[k] - d) * 10) / 10) }), () => set({ [k]: Math.min(mx, Math.round((su[k] + d) * 10) / 10) }))))],
         step === 2 && [T('ABITUDINI'), S('Cosa vuoi fare ogni giorno? Le spunti dall’agenda e VEGA conta le serie. Puoi anche saltare.'),
-          h('div', { key: 'c', style: css('display:flex;flex-wrap:wrap;gap:6px') }, sugg.map(x => this.chip(x, su.habits.includes(x), () => set({ habits: su.habits.includes(x) ? su.habits.filter(y => y !== x) : [...su.habits, x] })))),
+          h('div', { key: 'c', style: css('display:flex;flex-wrap:wrap;gap:6px') }, sugg.map(x => this.chip(x, su.habits.some(y => normStr(y) === normStr(x)), () => set({ habits: su.habits.some(y => normStr(y) === normStr(x)) ? su.habits.filter(y => normStr(y) !== normStr(x)) : [...su.habits, x] })))),
           h('div', { key: 'a', style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(su.custom, v => set({ custom: v }), 'Un’altra abitudine…', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') addCustom(); } }), this.btn('AGGIUNGI', addCustom))],
         step === 3 && [T(`PRONTO${name ? ', ' + name.toUpperCase() : ''}.`), S('Tocca il nucleo e parla, oppure scrivi. Capisco da solo dove mettere le cose:'),
           h('div', { key: 'x', style: css('display:flex;flex-direction:column;gap:6px') }, [['«Dentista venerdì alle 10»', 'agenda'], ['«Pranzo 12 euro»', 'spese'], ['«Ho dormito 7 ore»', 'sonno'], ['«2 ore di studio»', 'lavoro concentrato'], ['«Palestra fatta»', 'allenamenti'], ['«Chiamare Marco domani»', 'attività'], ['«Quanto ho speso questa settimana?»', 'domanda']].map(([a, b], i) =>
@@ -2123,7 +2124,7 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   addItem(it, quiet) {
     const p = Object.assign({ id: uid(), ts: Date.now() }, it); delete p.fields;
-    if (p.tipo === 'Abitudine') { const n = cap1((p.title || '').trim()); if (n && !arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }] })); }
+    if (p.tipo === 'Abitudine') { const n = cap1((p.title || '').trim()); if (n && !arr(this.state.habits).some(x => normStr(x.name) === normStr(n))) this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }] })); }
     else this.setState(x => ({ items: [p, ...arr(x.items)] }));
     if (!quiet) { sfx('save'); this.flashToast(cap1(p.title) + ' · ' + DEST[p.tipo]); }
     return p;
@@ -2190,7 +2191,7 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   addHabit(n) {
     n = cap1((n || '').trim()); if (!n) return;
-    if (arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) return this.flashToast('C’è già');
+    if (arr(this.state.habits).some(x => normStr(x.name) === normStr(n))) return this.flashToast('C’è già');
     this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }], qa: Object.assign({}, x.qa, { t: '' }) })); sfx('save');
   }
   delHabit(id) {
@@ -2411,7 +2412,7 @@ ${String(doc || '').slice(0, 12000)}`;
             h('span', { onClick: e => { e.stopPropagation(); this.delHabit(x.id); }, role: 'button', 'aria-label': 'Elimina ' + x.name, style: { cursor: 'pointer', textAlign: 'center', fontSize: s.arm === x.id ? 9 : 15, color: s.arm === x.id ? P.warn : P.faint, fontWeight: s.arm === x.id ? 600 : 400 } }, s.arm === x.id ? 'OK?' : '×')))),
       h('div', { key: 'add', style: css('display:flex;flex-direction:column;gap:10px') }, this.head('NUOVA ABITUDINE'),
         h('div', { style: css('display:flex;gap:8px;align-items:flex-end') }, this.fld(q.t, t => this.setState(x => ({ qa: Object.assign({}, x.qa, { t }) })), 'Es. leggere 20 minuti', null, { enterKeyHint: 'done', onKeyDown: e => { if (e.key === 'Enter') this.addHabit(q.t); } }), this.btn('AGGIUNGI', () => this.addHabit(q.t), 'pri')),
-        h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, HABIT_SUGGEST.filter(n => !hb.some(x => x.name.toLowerCase() === n.toLowerCase())).map(n => this.chip('+ ' + n, false, () => this.addHabit(n), n)))),
+        h('div', { style: css('display:flex;flex-wrap:wrap;gap:5px') }, HABIT_SUGGEST.filter(n => !hb.some(x => normStr(x.name) === normStr(n))).map(n => this.chip('+ ' + n, false, () => this.addHabit(n), n)))),
     ];
   }
   itemDetail(d) {
@@ -2506,7 +2507,7 @@ ${String(doc || '').slice(0, 12000)}`;
   ready() { const s = this.state; return !FB || s.offline || (!!s.user && s.synced); }
   fromRemote(v) {
     const o = {};
-    SHARED.forEach(k => { o[k] = k === 'items' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'habits' ? arr(v[k]).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
+    SHARED.forEach(k => { o[k] = k === 'items' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'habits' ? arr(v[k]).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && normStr(y.name) === normStr(x.name)) === i) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
     return o;
   }
 }

@@ -710,7 +710,7 @@ class App extends React.Component {
     try { this.state.ak = localStorage.getItem(AK_KEY) || ''; this.state.gk = localStorage.getItem(GK_KEY) || ''; this.state.gh = localStorage.getItem(GH_KEY) || ''; } catch (e) {}
     this.state.codeLog = arr(this.state.codeLog);
     this.state.memory = arr(this.state.memory); this.state.chat = arr(this.state.chat);
-    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits); this.state.checks = this.state.checks || {};
+    this.state.items = arr(this.state.items); this.state.habits = arr(this.state.habits).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i); this.state.checks = this.state.checks || {};
     this.timers = []; this.inputRef = React.createRef();
   }
   componentDidMount() {
@@ -2123,7 +2123,7 @@ ${String(doc || '').slice(0, 12000)}`;
   }
   addItem(it, quiet) {
     const p = Object.assign({ id: uid(), ts: Date.now() }, it); delete p.fields;
-    if (p.tipo === 'Abitudine') { this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: p.title }] })); }
+    if (p.tipo === 'Abitudine') { const n = cap1((p.title || '').trim()); if (n && !arr(this.state.habits).some(x => x.name.toLowerCase() === n.toLowerCase())) this.setState(x => ({ habits: [...arr(x.habits), { id: uid(), name: n }] })); }
     else this.setState(x => ({ items: [p, ...arr(x.items)] }));
     if (!quiet) { sfx('save'); this.flashToast(cap1(p.title) + ' · ' + DEST[p.tipo]); }
     return p;
@@ -2506,7 +2506,7 @@ ${String(doc || '').slice(0, 12000)}`;
   ready() { const s = this.state; return !FB || s.offline || (!!s.user && s.synced); }
   fromRemote(v) {
     const o = {};
-    SHARED.forEach(k => { o[k] = k === 'items' || k === 'habits' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
+    SHARED.forEach(k => { o[k] = k === 'items' || k === 'memory' || k === 'chat' ? arr(v[k]) : k === 'habits' ? arr(v[k]).filter((x, i, a) => x && x.name && a.findIndex(y => y && y.name && y.name.trim().toLowerCase() === x.name.trim().toLowerCase()) === i) : k === 'checks' ? (v[k] || {}) : k === 'profile' ? (v[k] || null) : v[k] !== undefined ? v[k] : this.state[k]; });
     return o;
   }
 }
