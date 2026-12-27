@@ -685,7 +685,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -971,7 +971,7 @@ class App extends React.Component {
   saveKey(k, prov) {
     k = (k || '').trim(); prov = prov || this.state.aiProv;
     const f = prov === 'claude' ? 'ak' : 'gk';
-    this.setState({ [f]: k, akIn: '' }); this.aiClient = null; this.gModels = null; this.gModel = null;
+    this.setState({ [f]: k, akIn: '', aiErr: '' }); this.aiClient = null; this.gModels = null; this.gModel = null;
     try { k ? localStorage.setItem(f === 'ak' ? AK_KEY : GK_KEY, k) : localStorage.removeItem(f === 'ak' ? AK_KEY : GK_KEY); } catch (e) {}
     if (this.root) this.root.child('secret/' + f).set(k).catch(() => {});
     sfx(k ? 'save' : 'click'); this.flashToast(k ? 'Intelligenza artificiale attiva' : 'Chiave rimossa');
@@ -1092,16 +1092,19 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
         if (r.status === 429 || r.status === 404 || r.status === 503) { last = { gem: r.status }; continue; }
         if (!r.ok) throw { gem: r.status, msg: await r.text().catch(() => '') };
         const j = await r.json(), c = j.candidates && j.candidates[0];
-        this.gModel = name; if (this.state.gName !== name) this.setState({ gName: name });
+        this.gModel = name; if (this.state.gName !== name || this.state.aiErr) this.setState({ gName: name, aiErr: '' });
         if (!c) return '{"reply":"Su questo non posso aiutarti.","actions":[]}';
         return arr(c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join('');
       }
       throw last || { gem: 0 };
     } catch (e) {
       const st = e && e.gem, why = st === 400 && /API_KEY|api key/i.test(e.msg || '') || st === 401 ? 'Chiave Gemini non valida: controllala nelle impostazioni'
+        : st === 403 && /REFERRER|referer/i.test(e.msg || '') ? 'Gemini: la chiave non accetta questo sito, controlla le restrizioni'
         : st === 403 ? 'La chiave Gemini non è abilitata: controllala in Google Cloud'
         : st === 429 ? 'Gemini: quota gratuita finita per ora, rispondo da sola'
         : st ? 'Gemini: errore ' + st + ', rispondo da sola' : 'Gemini non raggiungibile: rispondo da sola';
+      let det = ''; try { const er = JSON.parse(e.msg || '{}').error || {}; det = [er.status, arr(er.details).map(x => x.reason).filter(Boolean).join(' '), er.message].filter(Boolean).join(' · '); } catch (x) { det = String(e.msg || e.message || '').slice(0, 160); }
+      this.setState({ aiErr: (st ? 'Errore ' + st : 'Nessuna risposta') + (det ? ' — ' + det : '') });
       console.warn('gemini', e); if (!quiet) this.flashToast(why);
       throw e;
     }
@@ -1160,6 +1163,11 @@ Italiano, niente emoji, niente markdown.`;
       console.warn('reflect', e); this.reflectFail = Date.now();
       this.setState({ aiNote: prev && prev.day !== tk ? prev : null });
     } finally { this.reflecting = false; }
+  }
+  async testAI() {
+    this.flashToast('Provo la chiave…'); this.gModels = null;
+    try { await this.aiRaw('Rispondi solo con questo JSON: {"reply":"ok","actions":[]}', [{ role: 'user', content: 'prova' }], true); this.setState({ aiErr: '' }); sfx('save'); this.flashToast('La chiave funziona ✓'); }
+    catch (e) { this.flashToast('La chiave non funziona: leggi il messaggio sotto'); }
   }
   aiInsight() { const n = this.state.aiNote; return n && n.day === todayKey() && n.note ? n.note : null; }
   /* Carry out what the AI decided, then say its reply. */
@@ -1220,6 +1228,8 @@ Italiano, niente emoji, niente markdown.`;
         this.btn('SALVA', save, 'pri')),
       h('span', { key: 'h', style: css(`font-size:10px;line-height:1.6;color:${P.mute}`) }, cl ? 'La crei su platform.claude.com → API Keys (account Anthropic tuo, a consumo). Resta solo nel tuo database privato e su questi dispositivi. Consiglio: imposta un limite di spesa mensile.'
         : 'Gratis, senza carta: la crei su aistudio.google.com → Get API key. Resta solo nel tuo database privato e su questi dispositivi. Nota: col piano gratuito Google può usare le domande (con i dati che VEGA invia) per migliorare i suoi prodotti. Se finisci la quota del giorno, VEGA risponde da sola.'),
+      on && h('div', { key: 't', style: css('display:flex;gap:10px;align-items:center;flex-wrap:wrap') }, this.btn('PROVA LA CHIAVE', () => this.testAI())),
+      s.aiErr && h('span', { key: 'e', style: css(`font-size:10.5px;line-height:1.6;color:${P.warn};word-break:break-word`) }, 'Risposta di Google: ' + s.aiErr),
       on && h('span', { key: 'r', onClick: () => this.saveKey(''), role: 'button', style: { cursor: 'pointer', fontSize: 11, color: P.warn, textDecoration: 'underline', textUnderlineOffset: 3, alignSelf: 'flex-start' } }, 'Rimuovi la chiave'),
       h('div', { key: 'm', style: css(`display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:10px;border-top:1px solid ${P.row}`) },
         this.head('COSA SA DI TE · ' + mem.length, arr(s.chat).length ? 'NUOVA CONVERSAZIONE' : null, () => { this.setState({ chat: [] }); this.flashToast('Conversazione azzerata, i ricordi restano'); }),
