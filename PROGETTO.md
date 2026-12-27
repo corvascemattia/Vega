@@ -26,9 +26,9 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare il numero in `index.html` (`app.js?v=14` → `v=15`).
-2. Aumentare il nome della cache in `sw.js` (`vega-14` → `vega-15`).
-3. Caricare i file su GitHub. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
+1. Aumentare il numero in `index.html` (`app.js?v=15` → `v=16`).
+2. Aumentare il nome della cache in `sw.js` (`vega-15` → `vega-16`).
+3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
 - **Colore e tema**
@@ -75,6 +75,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
   - **Claude (a consumo):** `AI_MODEL = 'claude-opus-5-6'`, SDK ufficiale Anthropic incluso come `anthropic-sdk.js` (bundle esbuild di `@anthropic-ai/sdk` 1.25.0, licenza in `LICENSE-anthropic-sdk.txt`), con `effort: 'low'` e fallback lato server (`server-side-fallback-2026-07-01`, `fallbacks: 'default'`).
 - **Chiavi:** solo del proprietario, inserite nell'app, mai nel codice. Salvate in `users/{uid}/secret/{gk|ak}` su Firebase e nel `localStorage` (`vega-gk`, `vega-ak`), così i due dispositivi le condividono. Le regole Firebase devono limitare `users/{uid}` al proprietario. Le chiamate partono dal browser: accettabile solo perché l'app è privata e con un solo utente.
 - **Protocollo:** entrambi i servizi ricevono lo stesso prompt (`aiSystem()`) e gli stessi dati (`aiContext()`: profilo, obiettivi, statistiche di questa e della scorsa settimana, abitudini, ritardi, agenda di 14 giorni, ultime 80 voci, memoria) e rispondono in JSON `{reply, actions}`. Azioni: `capture`, `done`, `delete`, `habit`, `check`, `goal`, `remember`, `forget`, `open`, eseguite da `fromAIRes()`.
+- **Specializzazione e adattamento (dalla v15):** il prompt (`aiSystem()`) la rende esperta di impegni ma anche assistente generale (barzellette, curiosità, chiacchiere). Nel contesto c'è la sezione «schemi notati» calcolata sul dispositivo (`lifePatterns()`: orari e giorni più pieni, attività completate, spese per categoria, sonno, lavoro, allenamenti, abitudini). Azioni in più: `move` (sposta data/ora) ed `edit` (rinomina).
+- **Riflessione quotidiana (`reflect()`):** una volta al giorno, da un solo dispositivo (campo condiviso `aiNote`), l'AI rilegge memoria, conversazioni e dati: riscrive la memoria (unisce, toglie il superato, aggiunge ciò che ha capito, max 30) e prepara `brief` (mostrato all'apertura) e `note` (consiglio della settimana nella review). Se fallisce riprova dopo 15 minuti.
 - **Memoria e conversazione:** `memory` (fatti imparati, visibili e cancellabili nelle impostazioni) e `chat` (ultimi 40 messaggi), sincronizzate.
 - **Senza chiave, quota finita o errore:** risposte locali (`answer()`) e riconoscimento frasi (`parse()`).
 - **In futuro:** per non esporre le chiavi nel browser si può mettere un piccolo server (Cloudflare Worker o Firebase Functions) come tramite.
@@ -96,6 +98,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v15 | AI specializzata negli impegni ma libera di chiacchierare; schemi della tua vita nel contesto; sposta/rinomina impegni; riflessione quotidiana che aggiorna la memoria, briefing e consiglio |
 | v14 | Risposte con intelligenza artificiale (Gemini gratis o Claude, chiave propria), azioni multiple, memoria a lungo termine, conversazione sincronizzata |
 | v13 | Dati di prova cancellati, configurazione del profilo, date reali, pannelli di dettaglio su tutto, telecomando con pannelli |
 
