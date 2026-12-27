@@ -26,7 +26,7 @@
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <title>VEGA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
   html, body { background: #070705; }
   body { margin: 0; min-height: 100%; font-family: 'IBM Plex Mono', ui-monospace, monospace; color: #e9ecd2; }
@@ -92,7 +92,7 @@
 /* VEGA loader with safe mode: if the app does not start (for example after a code change made by VEGA),
    it reloads with ?safe=1 and runs app-ok.js, the last version that worked. Keep "var V" on one line: VEGA bumps it. */
 (function () {
-  var V = 22;
+  var V = 23;
   var safe = /[?&]safe=1/.test(location.search), err = false;
   window.__vegaSafe = safe;
   window.addEventListener('error', function () { err = true; });

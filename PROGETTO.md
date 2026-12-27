@@ -26,8 +26,8 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - `react.js`, `react-dom.js`, `firebase-*-compat.js`, `anthropic-sdk.js`: librerie incluse in locale (nessun CDN).
 
 ### Pubblicare una modifica
-1. Aumentare `var V` nel loader di `index.html` (es. 22 → 23) e copiare `app.js` in `app-ok.js`.
-2. Aumentare il nome della cache in `sw.js` (`vega-19` → `vega-20`).
+1. Aumentare `var V` nel loader di `index.html` (es. 23 → 24) e copiare `app.js` in `app-ok.js`.
+2. Aumentare il nome della cache in `sw.js` (`vega-20` → `vega-21`).
 3. Caricare i file su GitHub (repository `corvascemattia/Vega`, ramo `main`): a mano con «Add file → Upload files», oppure lo fa Claude con un push se la sessione ha accesso alla repository. Se il telefono mostra la versione vecchia, chiudere e riaprire l'app.
 
 ## Struttura di `app.js`
@@ -89,7 +89,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 - **Sintesi:** riporta l'insight del giorno (`aiInsight()` o `insight(0)`), gli obiettivi settimanali in piccolo e le abitudini di oggi, che si spuntano toccandole.
 
 ### Conversazione e stile (dalla v17)
-- `chatSheet()` mostra lo storico (`chat`, ultimi 40 messaggi) con la risposta in arrivo (`chatQ` = domanda in corso). Si apre con STORICO (telefono in basso a sinistra, PC accanto al campo di testo), toccando la frase sotto il nucleo, oppure da sola sul telefono quando la risposta supera i 170 caratteri (`openChatAuto()`).
+- `chatSheet()` (dalla v20 in stile minimal: carattere `SANS` = Inter, caricato in `index.html`) mostra lo storico (`chat`, ultimi 40 messaggi) con la risposta in arrivo (`chatQ` = domanda in corso). Si apre con STORICO (telefono in basso a sinistra, PC accanto al campo di testo), toccando la frase sotto il nucleo, oppure da sola sul telefono quando la risposta supera i 170 caratteri (`openChatAuto()`).
 - Una risposta resta a video per `readMs()`: 75 ms per carattere, almeno 10 s.
 - `aiSystem()` contiene le sezioni PARTNER STRATEGICO (insight, scenari con pro e contro, analisi critica delle abitudini rispetto agli obiettivi) e STILE (paragrafi separati da `\n\n`, niente elenchi). Anche il brief e la nota della riflessione quotidiana hanno un taglio strategico.
 
@@ -124,6 +124,7 @@ Claude ha solo scritto il codice. Per cambiare account Claude non serve spostare
 | v10 | HUD, vetro, temi, agenda a timeline, radar, icone, splash iPhone, suoni |
 | v11 | Account privato Firebase, sincronizzazione, telecomando |
 | v12 | Reazioni simultanee a specchio, correzione della vista da telefono |
+| v20 | Conversazione ridisegnata (stile «Orbita»): schermata intera con il nucleo piccolo in alto e lo stato, testo senza fumetti (domande a destra, risposte di VEGA in Inter leggero), campo arrotondato con microfono/invio. Il resto dell'interfaccia resta com'è |
 | v19 | Nuovo cruscotto (colonna destra del PC e in cima alla Review del telefono): Prossimo passo (`nextStep()`), Cruscotto del trimestre con obiettivi (`quarters`, azione AI `qgoal`) e numeri del trimestre, Sintesi (insight, obiettivi settimanali, abitudini di oggi spuntabili) |
 | v18 | VEGA onesta sulle sue capacità (non dice di aver fatto cose che non può fare), conosce lo stato delle modifiche al codice (`codeLog`, `codeFail`), errori chiari quando una modifica non riesce (limite gratuito, tempo), al massimo 2 modelli per tentativo di modifica |
 | v17 | Storico della conversazione scorrevole (pulsante STORICO, si apre da solo per le risposte lunghe sul telefono), risposte che restano a video in base alla lunghezza, stile articolato in paragrafi e ruolo da partner strategico (insight, scenari, analisi critica delle abitudini) |

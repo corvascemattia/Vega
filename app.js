@@ -96,6 +96,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || 
 const P = { bg: '#0c0d07', deep: '#070705', ink: '#e9ecd2', hi: '#f3f5e2', acc: '#cfe06a', dim: '#9da082', mute: '#6a6d55', faint: '#5a5d48', line: '#26281c', line2: '#2c2e1f', row: '#1c1e14', warn: '#ff8a66', rgb: '207,224,106' };
 const FIELD_THEME = { acc: P.acc, rgb: P.rgb, mute: P.mute };
 const BIG_H = "'Big Shoulders Display', sans-serif", BIG_T = "'IBM Plex Mono', monospace";
+const SANS = "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif"; /* the conversation's reading face */
 let BIG = BIG_H, THEME = 'holo';
 const pad2 = n => String(n).padStart(2, '0');
 const clock = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
@@ -1454,25 +1455,34 @@ ${String(doc || '').slice(0, 12000)}`;
     const s = this.state; if (!s.chatOpen) return null;
     const close = () => { this.chatStick = true; this.setState({ chatOpen: false }); };
     const msgs = arr(s.chat).slice(-40), busy = !!s.chatQ && (s.ph === 'think' || s.ph === 'speak');
-    const bubble = (key, me, t, ts) => h('div', { key, style: css(`display:flex;flex-direction:column;gap:3px;max-width:88%;align-self:${me ? 'flex-end' : 'flex-start'};align-items:${me ? 'flex-end' : 'flex-start'}`) },
-      h('span', { style: css(`font-size:8.5px;letter-spacing:.2em;color:${P.faint}`) }, (me ? 'TU' : 'VEGA') + (ts ? ' · ' + clock(new Date(ts)) : '')),
-      h('div', { style: css(`font-size:13.5px;line-height:1.7;white-space:pre-line;padding:10px 13px;border-radius:12px;color:${me ? P.dim : P.ink};border:1px solid ${me ? P.line2 : `rgba(${P.rgb},.28)`};background:${me ? 'rgba(255,255,255,.02)' : `rgba(${P.rgb},.06)`}`) }, t));
+    const F = `font-family:${SANS}`, status = s.ph === 'think' ? 'Sto pensando' : s.ph === 'speak' ? 'Sta rispondendo' : s.ph === 'listen' ? 'Ti ascolto' : 'In ascolto';
+    const mine = (key, t) => h('p', { key, style: css(`margin:0;align-self:flex-end;max-width:82%;text-align:right;${F};font-size:15px;line-height:1.5;color:${P.dim};white-space:pre-line`) }, t);
+    const hers = (key, t) => h('p', { key, style: css(`margin:0;align-self:flex-start;max-width:100%;${F};font-weight:300;font-size:17px;line-height:1.6;color:${P.ink};white-space:pre-line`) }, t);
+    const day = ts => { const k = dkey(new Date(ts)); return k === todayKey() ? 'Oggi' : cap1(relDay(k)); };
+    const rows = []; let lastDay = '';
+    msgs.forEach((m, i) => { const d = m.ts ? day(m.ts) : ''; if (d && d !== lastDay) { lastDay = d; rows.push(h('span', { key: 'd' + i, style: css(`align-self:center;${F};font-size:12px;color:${P.mute};padding:6px 0 2px`) }, d)); } rows.push(m.r === 'u' ? mine(i, m.t) : hers(i, m.t)); });
+    if (busy) { rows.push(mine('q', s.chatQ)); rows.push(s.ph === 'think' ? h('span', { key: 'a', style: css(`${F};font-size:17px;color:${P.mute};animation:blink 1.4s steps(1) infinite`) }, '···') : hers('a', this.line())); }
     const scrollRef = el => { if (el && this.chatStick !== false) el.scrollTop = el.scrollHeight; };
-    return h('div', { key: 'chat', style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40, background: 'rgba(7,7,5,.6)', display: 'flex', alignItems: s.desk ? 'center' : 'flex-end', justifyContent: 'center', padding: s.desk ? 20 : 0, animation: 'fadein .25s backwards' }, onClick: close },
-      h('div', { onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': 'Conversazione con VEGA', style: Object.assign({ width: '100%', maxWidth: 680, height: s.desk ? '82vh' : 'calc(100% - env(safe-area-inset-top) - 40px)', display: 'flex', flexDirection: 'column', border: `1px solid ${P.line2}`, borderRadius: s.desk ? 16 : '16px 16px 0 0', animation: s.desk ? 'modalin .35s backwards' : 'sheetup .35s backwards', overflow: 'hidden' }, this.glass('rgba(12,13,9,.97)')) },
-        h('div', { style: css(`display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid ${P.row}`) },
-          h('span', { style: css(LBL + `;color:${P.acc}`) }, 'CONVERSAZIONE · ' + msgs.length),
-          h('span', { onClick: close, role: 'button', 'aria-label': 'Chiudi', style: { cursor: 'pointer', padding: '4px 8px', color: P.dim, fontSize: 15 } }, '✕')),
-        h('div', { ref: scrollRef, onScroll: e => { const el = e.currentTarget; this.chatStick = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }, style: css('flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:14px') },
-          !msgs.length && !busy && h('span', { style: css(`margin:auto;font-size:12.5px;color:${P.mute};text-align:center;line-height:1.6`) }, 'Ancora nessuna conversazione.\nScrivimi qualcosa: qui trovi sempre tutto lo storico.'),
-          msgs.map((m, i) => bubble(i, m.r === 'u', m.t, m.ts)),
-          busy && bubble('q', true, s.chatQ, Date.now()),
-          busy && bubble('a', false, s.ph === 'think' ? '…' : this.line(), 0)),
-        h('div', { style: css(`display:flex;align-items:center;gap:10px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px) 16px;border-top:1px solid ${P.row}`) },
-          h('span', { style: { color: P.acc } }, '›'),
-          this.inputEl({ fontSize: 16 }),
-          h('div', { onClick: () => { this.chatStick = true; this.submit(); }, role: 'button', style: st('cursor:pointer;padding:9px 14px;border-radius:8px;font-size:10px;letter-spacing:.16em;font-weight:600;flex:none', { background: P.ink, color: P.bg, opacity: s.text.trim() ? 1 : .4 }) }, 'INVIA'))));
+    const send = () => { this.chatStick = true; s.text.trim() ? this.submit() : this.startVoice(); };
+    const panel = Object.assign({ width: '100%', maxWidth: s.desk ? 720 : 'none', height: s.desk ? '88vh' : '100%', display: 'flex', flexDirection: 'column', background: P.deep, overflow: 'hidden', animation: 'fadein .3s backwards' }, s.desk ? { border: `1px solid ${P.line2}`, borderRadius: 18 } : {});
+    return h('div', { key: 'chat', style: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 40, background: s.desk ? 'rgba(7,7,5,.7)' : P.deep, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: s.desk ? 20 : 0 }, onClick: close },
+      h('div', { onClick: e => e.stopPropagation(), role: 'dialog', 'aria-label': 'Conversazione con VEGA', style: panel },
+        h('div', { style: css(`display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 12px) 12px 0 22px`) },
+          h('span', { style: css(`${F};font-size:12px;letter-spacing:.32em;font-weight:500;color:${P.ink}`) }, 'VEGA'),
+          h('button', { type: 'button', onClick: close, 'aria-label': 'Chiudi la conversazione', style: { width: 44, height: 44, border: 'none', background: 'none', color: P.dim, fontSize: 18, cursor: 'pointer' } }, '✕')),
+        h('div', { style: css('display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 0 8px;flex:none') },
+          h('div', { style: { width: 120, height: 120 } }, h(Core, { key: 'chatcore', size: 120, count: 520, state: CORE_ST[s.ph !== 'idle' ? s.ph : 'idle'], calm: s.calm })),
+          h('span', { style: css(`display:flex;align-items:center;gap:7px;${F};font-size:12px;color:${P.mute}`) }, h('span', { style: { width: 6, height: 6, borderRadius: 3, background: P.acc, animation: 'nowpulse 2s ease-in-out infinite' } }), status)),
+        h('div', { ref: scrollRef, onScroll: e => { const el = e.currentTarget; this.chatStick = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }, style: css('flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 24px 18px;display:flex;flex-direction:column;gap:18px') },
+          !rows.length ? h('p', { style: css(`margin:auto;text-align:center;${F};font-weight:300;font-size:16px;line-height:1.6;color:${P.mute}`) }, 'Chiedimi qualcosa.\nQui resta tutta la conversazione.') : rows),
+        h('div', { style: css('padding:0 16px calc(env(safe-area-inset-bottom) + 14px)') },
+          h('div', { style: css(`display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.035);border:1px solid ${P.line2};border-radius:28px;padding:6px 6px 6px 20px`) },
+            this.inputEl({ fontSize: 16, fontFamily: SANS, fontWeight: 300 }),
+            h('button', { type: 'button', onClick: send, 'aria-label': s.text.trim() ? 'Invia' : 'Parla con VEGA', style: { width: 44, height: 44, flex: 'none', borderRadius: 22, border: 'none', background: s.ph === 'listen' ? P.warn : P.ink, color: P.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' } },
+              s.text.trim() ? h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M12 19V5M5 12l7-7 7 7' }))
+                : h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', 'aria-hidden': true }, h('rect', { x: 9, y: 3.5, width: 6, height: 11, rx: 3 }), h('path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3' })))))));
   }
+
   /* ───── Dashboard: Prossimo passo · Cruscotto del trimestre · Sintesi ───── */
   /* The quarter on show: the current one, or the next one during the last week of a quarter (time to plan it). */
   focusQuarter() {
