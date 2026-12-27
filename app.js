@@ -74,9 +74,21 @@ const SAVE_KEY = 'vega-v3';
 const AI_MODEL = 'claude-opus-5-6'; /* Claude via your own Anthropic API key (Settings → Intelligenza artificiale) */
 const AK_KEY = 'vega-ak', GK_KEY = 'vega-gk';
 const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/';
+/* Reads the "reply" text out of a JSON answer that is still arriving, so it can be shown while the model writes. */
+const partialReply = raw => {
+  const m = /"reply"\s*:\s*"/.exec(raw || ''); if (!m) return '';
+  let out = '', i = m.index + m[0].length;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"') break;
+    if (ch === '\\') { const n = raw[i + 1]; if (n === undefined) break; if (n === 'u') { if (i + 5 >= raw.length) break; out += String.fromCharCode(parseInt(raw.slice(i + 2, i + 6), 16)); i += 6; continue; } out += n === 'n' ? ' ' : n === 't' ? ' ' : n; i += 2; continue; }
+    out += ch; i++;
+  }
+  return out;
+};
 const GM_KEY = 'vega-gm'; /* cached list of Gemini models + the one that last worked, so the first message skips a round trip */
 const GEM_FALLBACK = ['models/gemini-3.5-flash', 'models/gemini-3-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite']; /* Google Gemini with your own free AI Studio key */
-const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SAVED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'persona', 'voice', 'calm', 'briefing', 'view', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } };
 
 /* Palette (the original VEGA colours). */
@@ -99,7 +111,7 @@ const FB_CONFIG = {
 };
 const FB = (() => { try { if (!window.firebase) return null; const app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(FB_CONFIG); return { auth: firebase.auth(), db: firebase.database(), TS: firebase.database.ServerValue.TIMESTAMP }; } catch (e) { console.warn('cloud', e); return null; } })();
 /* What both devices share; view mode and onboarding stay per device. */
-const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
+const SHARED = ['items', 'habits', 'checks', 'profile', 'memory', 'chat', 'aiProv', 'aiNote', 'aiFast', 'persona', 'voice', 'calm', 'briefing', 'hue', 'cycle', 'theme', 'sound', 'mirror'];
 const DEV_OLD = (() => { try { let d = localStorage.getItem('vega-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('vega-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
 const SES = Math.random().toString(36).slice(2, 8);
 /* One id per open window: the browser tab and the installed app on the same PC are two separate ends of the link. */
@@ -687,7 +699,7 @@ class App extends React.Component {
     super(p);
     this.state = {
       screen: 'onb', step: 0, ph: 'idle', text: '', parsed: null, n: 0, log: [], typing: false,
-      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
+      items: [], habits: [], checks: {}, profile: null, memory: [], chat: [], ak: '', gk: '', aiProv: 'gemini', aiNote: null, aiErr: '', aiTest: '', aiFast: true, aiMs: 0, akIn: '', sel: todayKey(), su: SU0(), detail: null, draft: null, qa: { v: '', t: '', c: 'Cibo' }, find: '', qadd: '', arm: null,
       persona: 'analyst', voice: true, calm: false, briefing: true, toast: '', toastOn: false,
       now: Date.now(), wipeArm: false, pulse: 0, absorb: null, flash: null, view: 'auto', desk: false, hue: BASE_HUE, cycle: false, cyc: 0, lineUntil: 0, introOn: false, beat: null, beatOn: false, theme: 'holo', sound: true, mirror: true, rph: null, rtext: '', user: null, authReady: !FB, synced: !FB, offline: false, others: [], sendN: 0, remoteOpen: false, lgEmail: '', lgPass: '', lgErr: '', lgBusy: false, cloudOk: false, vw: window.innerWidth, vh: window.innerHeight,
     };
@@ -950,7 +962,11 @@ class App extends React.Component {
     if (s.ph === 'confirm') return this.confirm();
     this.setState({ screen: 'home', ph: 'think', text: '', typing: false, detail: null });
     this.push([{ t: '› ' + text, ink: '#e9ecd2' }, { t: 'VEGA › elaboro…', ink: '#6a6d55' }]);
-    this.askAI(text).then(res => {
+    let streamed = false;
+    const setLast = t => this.setState(x => { const lg = x.log.slice(); lg[lg.length - 1] = Object.assign({}, lg[lg.length - 1], { t, ink: '#f3f5e2' }); return { log: lg, ph: 'speak' }; });
+    const onDelta = t => { if (!t) return; if (!streamed) { streamed = true; kick(); } setLast(t); };
+    this.askAI(text, onDelta).then(res => {
+      if (res && streamed) { setLast(res.reply || 'Fatto.'); return this.fromAIRes(text, res, true); }
       this.setState(x => ({ log: x.log.slice(0, -1) }));
       if (res) return this.fromAIRes(text, res);
       if (isQuestion(text)) this.speak(this.answer(text)); else this.toConfirm(parse(text));
@@ -1063,12 +1079,12 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     if (!res || typeof res.reply !== 'string') res = { reply: raw.replace(/^\{[\s\S]*\}$/, '') || 'Fatto.', actions: [] };
     return res;
   }
-  async askAI(text) {
-    try { return this.parseAI(await this.aiRaw(this.aiSystem(), this.aiMessages(text))); } catch (e) { return null; }
+  async askAI(text, onDelta) {
+    try { return this.parseAI(await this.aiRaw(this.aiSystem(), this.aiMessages(text), false, false, onDelta)); } catch (e) { return null; }
   }
   /* One call to the chosen service: returns the model's text, or throws (with a toast unless quiet). */
-  aiRaw(system, messages, quiet, deep) {
-    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet) : this.gemRaw(system, messages, quiet, deep);
+  aiRaw(system, messages, quiet, deep, onDelta) {
+    return this.state.aiProv === 'claude' ? this.claudeRaw(system, messages, quiet) : this.gemRaw(system, messages, quiet, deep, onDelta);
   }
   /* Picks the newest stable Flash models this key can use (names change over time, so they are read from the API). */
   gemCache(patch) {
@@ -1100,19 +1116,22 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
     return this.gModels;
   }
   /* deep = let the model think as long as it wants (daily reflection); otherwise thinking is kept low for fast replies. */
-  async gemRaw(system, messages, quiet, deep) {
+  async gemRaw(system, messages, quiet, deep, onDelta) {
+    const t0 = Date.now();
     if (!this.state.gk) throw { gem: 0 };
     const contents = messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
     this.gNoThink = this.gNoThink || {};
     const bodyFor = name => { const g = { responseMimeType: 'application/json', maxOutputTokens: deep ? 4000 : 2000 }; if (!deep && !this.gNoThink[name]) g.thinkingConfig = /gemini-2\./.test(name) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' }; return JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: g }); };
     const tried = [];
     try {
-      const list = await this.gemList(), order = this.gModel ? [this.gModel, ...list.filter(n => n !== this.gModel)] : list;
+      const all = await this.gemList(), lite = all.filter(n => /lite/.test(n)), full = all.filter(n => !/lite/.test(n)), fast = this.state.aiFast && !deep;
+      const list = fast ? [...lite, ...full] : [...full, ...lite], pick = this.gModel && /lite/.test(this.gModel) === fast && list.includes(this.gModel) ? this.gModel : null;
+      const order = pick ? [pick, ...list.filter(n => n !== pick)] : list;
       let last = null;
       const queue = order.slice(0, 4);
       for (let qi = 0; qi < queue.length; qi++) { const name = queue[qi]; tried.push(name.replace('models/', ''));
         const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000); let r;
-        try { r = await fetch(GEM_API + name + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body: bodyFor(name), signal: ac.signal }); }
+        try { r = await fetch(GEM_API + name + (onDelta ? ':streamGenerateContent?alt=sse' : ':generateContent'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.state.gk }, body: bodyFor(name), signal: ac.signal }); }
         catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { last = { gem: 0, msg: name.replace('models/', '') + ' non ha risposto in 25 secondi' }; if (this.gModel === name) this.gModel = null; continue; } throw x; }
         clearTimeout(tm);
         if (r.status === 429 || r.status === 404 || r.status === 503 || r.status === 500) { last = { gem: r.status, msg: await r.text().catch(() => '') }; continue; }
@@ -1121,9 +1140,27 @@ Quando registri, sposti o cambi qualcosa, nella reply conferma in poche parole c
           if (r.status === 400 && !deep && !this.gNoThink[name] && /think/i.test(msg)) { this.gNoThink[name] = true; this.gemCache({ nothink: this.gNoThink }); queue.splice(qi + 1, 0, name); continue; }
           throw { gem: r.status, msg };
         }
-        const j = await r.json(), c = j.candidates && j.candidates[0];
-        if (this.gModel !== name) this.gemCache({ model: name });
-        this.gModel = name; if (this.state.gName !== name || this.state.aiErr) this.setState({ gName: name, aiErr: '' });
+        const done = () => { if (this.gModel !== name && !deep) this.gemCache({ model: name }); if (!deep) this.gModel = name; this.setState({ gName: name, aiErr: '', aiMs: Date.now() - t0 }); };
+        if (onDelta && r.body && r.body.getReader && /event-stream/.test(r.headers.get('content-type') || '')) {
+          const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', acc = '';
+          for (;;) {
+            const { done: end, value } = await rd.read(); if (end) break;
+            buf += dec.decode(value, { stream: true }); let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+              if (!line.startsWith('data:')) continue;
+              let j; try { j = JSON.parse(line.slice(5)); } catch (x) { continue; }
+              const c = j.candidates && j.candidates[0]; if (!c) continue;
+              acc += arr(c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join('');
+              try { onDelta(partialReply(acc)); } catch (x) {}
+            }
+          }
+          done();
+          return acc || '{"reply":"Su questo non posso aiutarti.","actions":[]}';
+        }
+        let j = await r.json(); if (Array.isArray(j)) j = { candidates: [{ content: { parts: j.flatMap(x => arr(x.candidates && x.candidates[0] && x.candidates[0].content && x.candidates[0].content.parts)) } }] };
+        const c = j.candidates && j.candidates[0];
+        done();
         if (!c) return '{"reply":"Su questo non posso aiutarti.","actions":[]}';
         return arr(c.content && c.content.parts).filter(x => !x.thought).map(x => x.text || '').join('');
       }
@@ -1205,7 +1242,7 @@ Italiano, niente emoji, niente markdown.`;
   }
   aiInsight() { const n = this.state.aiNote; return n && n.day === todayKey() && n.note ? n.note : null; }
   /* Carry out what the AI decided, then say its reply. */
-  fromAIRes(text, res) {
+  fromAIRes(text, res, streamed) {
     const saved = [], opened = [], moved = [], tk = todayKey();
     let mem = arr(this.state.memory).slice(), prof = this.state.profile ? Object.assign({}, this.state.profile) : null, memN = 0;
     arr(res.actions).forEach(a => {
@@ -1241,7 +1278,7 @@ Italiano, niente emoji, niente markdown.`;
     moved.forEach(it => this.push([{ t: '↻ ' + it.title.toLowerCase() + ' · ' + relDay(it.date) + (it.time ? ' ' + it.time : ''), ink: '#cfe06a' }]));
     if (moved.length && !saved.length && moved[0].date) this.setState({ sel: moved[0].date });
     if (memN) this.later(() => this.flashToast('VEGA ha imparato qualcosa su di te'), 1200);
-    this.speak(res.reply || 'Fatto.', true);
+    this.speak(res.reply || 'Fatto.', true, streamed);
     const o = opened[0];
     if (o) this.later(() => {
       const P = { index: { t: 'index', w: 0 }, habits: { t: 'habits', w: 0 }, tasks: { t: 'tasks' }, notes: { t: 'notes' } }[o.panel] || (METRIC[o.panel] ? { t: 'metric', k: o.panel, w: 0 } : null);
@@ -1256,6 +1293,8 @@ Italiano, niente emoji, niente markdown.`;
     return h('div', { key: 'ai', style: Object.assign({ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', border: `1px solid ${on ? P.dim : P.line2}`, borderRadius: 12 }, this.glass(on ? 'rgba(207,224,106,.04)' : undefined)) }, this.corners(on ? P.acc : undefined),
       this.head('INTELLIGENZA ARTIFICIALE', on ? '● ATTIVA' : null),
       this.seg([['gemini', 'Gemini · gratis'], ['claude', 'Claude · a consumo']], s.aiProv, k => { this.setState({ aiProv: k, akIn: '' }); }),
+      !cl && h('div', { key: 'fast', style: css('display:flex;gap:10px;align-items:flex-start') }, this.box(s.aiFast, () => this.setState(x => ({ aiFast: !x.aiFast })), 'Modalità veloce'),
+        h('span', { style: css(`font-size:11px;line-height:1.5;color:${P.dim}`) }, h('b', { style: { color: P.ink, fontWeight: 500 } }, 'Modalità veloce'), ' — usa Gemini Flash-Lite: risposte più rapide, un po’ meno brillanti nei ragionamenti lunghi.' + (s.aiMs ? ` Ultima risposta in ${fmtN(Math.max(0.1, s.aiMs / 1000), 1)} s.` : ''))),
       h('span', { key: 's', style: css(`font-size:11.5px;line-height:1.6;color:${on ? P.ink : P.dim}`) }, on ? `VEGA ragiona con ${cl ? 'Claude' : 'Gemini'} (${model}): capisce frasi libere, registra più cose insieme, risponde e ricorda. Chiave ${key.slice(0, 6)}…${key.slice(-4)}.` : `Spenta: VEGA usa solo le risposte semplici calcolate sul telefono. Inserisci la tua chiave ${cl ? 'Anthropic' : 'Gemini'} per farla rispondere come un’intelligenza artificiale.`),
       h('div', { key: 'f', style: css('display:flex;gap:8px;align-items:flex-end') },
         this.fld(s.akIn, v => this.setState({ akIn: v }), (on ? 'Nuova chiave ' : 'Chiave ') + (cl ? '(sk-ant-…)' : 'Gemini (AIza…)'), null, { type: 'password', autoComplete: 'off', spellCheck: false, onKeyDown: e => { if (e.key === 'Enter' && s.akIn.trim()) save(); } }),
@@ -1273,11 +1312,12 @@ Italiano, niente emoji, niente markdown.`;
           mem.map(m => h('div', { key: m.id, style: css(`display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid ${P.row};font-size:12px;line-height:1.5`) }, h('span', { style: { flex: 1, color: P.ink } }, m.t),
             h('span', { onClick: () => this.setState(x => ({ memory: arr(x.memory).filter(y => y.id !== m.id) })), role: 'button', 'aria-label': 'Dimentica', style: { cursor: 'pointer', color: P.faint, fontSize: 15, lineHeight: 1 } }, '×')))));
   }
-  speak(full, fromAI) {
+  speak(full, fromAI, instant) {
     if (!fromAI) full = PERSONA[this.state.persona].wrap(full);
     if (this.state.voice && window.speechSynthesis) {
       try { const u = new SpeechSynthesisUtterance(full); u.lang = 'it-IT'; u.rate = 1.02; const v = window.speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('it')); if (v) u.voice = v; u.onboundary = kick; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
     }
+    if (instant) { this.setState(x => { const lg = x.log.slice(), i = lg.map(l => l.t).lastIndexOf(full), ln = i >= 0 ? lg.splice(i, 1)[0] : { ts: clock(new Date()), t: full, ink: '#f3f5e2' }; return { log: [...lg, ln].slice(-14), ph: 'idle', lineUntil: Date.now() + 8000 }; }); return; }
     this.setState({ ph: 'speak' }); this.push([{ t: '', ink: '#f3f5e2' }]);
     let i = 0;
     const iv = setInterval(() => {
